@@ -51,7 +51,6 @@ npm run build         # electron-vite build → out/{main,preload,renderer}
 npm run start         # electron-vite preview (requiere build previo)
 npm run server        # servidor standalone con Node puro (out/main/server.js)
 npm run dist          # build + instalador de Windows (electron-builder) [fase F6]
-npm run reset-pin     # deja el PIN del administrador en 1234 (rescate si se olvida)
 ```
 
 Requisitos del entorno: **Node ≥ 22.12** (se usa `node:sqlite`). Archivo de config: `electron.vite.config.ts`.
@@ -88,7 +87,8 @@ verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run
   dirección, la app **no** arranca servidor propio: carga `http://<caja1>/` (el renderer lo sirve
   la Caja 1, así que `/api` y `/ws` son del mismo origen y no hay CORS ni doble base). Sin
   dirección arranca como siempre (Caja 1). `scripts/configurar-cliente.cjs <ip>` escribe el
-  archivo; `npm run reset-pin`-style: `node scripts/configurar-cliente.cjs servidor` lo borra.
+  archivo; `node scripts/configurar-cliente.cjs servidor` lo borra (o, mejor, elegir "Soy la Caja 1"
+  en el asistente de la primera vez, que además borra `caja.json`).
   Si la carga falla, `did-fail-load` muestra una pantalla local con un enlace "Reintentar"
   (mientras tanto no se cobra nada): el enlace navega a la dirección del servidor, así que
   funciona aunque la app se haya quedado en un `data:` URL (con `location.reload()` no
@@ -113,9 +113,12 @@ verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run
 - **Sin login ni PIN (decisión del cliente)**: no hay pantalla de inicio de sesión, ni PIN para
   cobrar, abrir/cerrar turno ni imprimir. Tampoco hay "usuarios administradores": cualquiera con
   la app abierta puede modificar cajas, personal, precios, menú y turnos. Eso es lo que pidió el
-  dueño; si algún día se quiere recuperar el control, las tablas `users`/`sessions` y
-  `hashPin()` siguen ahí, pero **las rutas ya no las protegen** (se quitó `requireAdmin()` de
-  `api.ts`): habría que volver a poner el guard y la pantalla de login.
+  dueño. Se quitó `requireAdmin()` de `api.ts` y también las rutas de personal
+  (`GET/POST/PUT/DELETE /api/users`) y el login del POS (`POST/GET /api/auth/session`): la tabla
+  `users` y `hashPin()` siguen en el esquema, pero **nadie las lee**. Lo que sí sigue vivo es el
+  **PIN de completado** (setting `orders_complete_pin`): `POST /api/auth/login` lo pide y su token
+  es lo único que acepta `POST /api/orders/:id/complete`, para que en la red local cualquiera no
+  marque pedidos como surtidos.
 - **Primera vez: "¿qué caja eres?" (F8b)**: antes de levantar el servidor, `index.ts` revisa
   `caja.json` en el `userData` de Electron. Si no existe, muestra una ventana local
   (`data:` URL, sin servidor, generada en `first-run.ts`) con las dos opciones:
@@ -163,8 +166,7 @@ verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run
 ## Mapa de rutas de la API
 
 `GET /api/health` · `GET/PUT /api/settings` · `GET/POST /api/terminals` + `PUT/DELETE
-/api/terminals/:id` · `GET/POST /api/users` + `PUT/DELETE /api/users/:id` ·
-`POST /api/auth/session` + `GET /api/auth/session` + `POST /api/auth/logout` ·
+/api/terminals/:id` · `POST /api/auth/login` (PIN de completado)
 `GET /api/categories` + `POST` + `PUT/DELETE
 /api/categories/:id` + `PUT /api/categories/reorder` (antes de `:id`) · `GET /api/products`
 + `POST` + `PUT/DELETE /api/products/:id` + `POST /api/products/:id/photo` · `GET /api/option-groups` + `POST` +

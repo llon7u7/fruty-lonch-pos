@@ -9,13 +9,6 @@ interface Terminal {
   is_active: boolean
 }
 
-interface Persona {
-  id: number
-  name: string
-  role: string
-  is_active: boolean
-}
-
 interface PrinterDraft {
   enabled: boolean
   interface: string
@@ -51,26 +44,14 @@ export default function SettingsScreen(props: {
   const [busy, setBusy] = useState<'save' | 'test' | null>(null)
   const [networkInfo, setNetworkInfo] = useState<{ addresses: string[]; port: number } | null>(null)
   const [cajas, setCajas] = useState<Terminal[]>([])
-  const [personas, setPersonas] = useState<Persona[]>([])
   const [caja, setCaja] = useState(() => cajaDeEsteEquipo())
   const [nuevaCaja, setNuevaCaja] = useState('')
-  const [nuevaPersona, setNuevaPersona] = useState({ name: '', pin: '', role: 'cajero' })
-  const [editando, setEditando] = useState<number | null>(null)
-  const [editPersona, setEditPersona] = useState({ name: '', pin: '' })
 
   const cargarCajas = async (): Promise<void> => {
     try {
       setCajas(await apiGet<Terminal[]>('/api/terminals'))
     } catch {
       onNotice('No se pudieron cargar las cajas')
-    }
-  }
-
-  const cargarPersonas = async (): Promise<void> => {
-    try {
-      setPersonas(await apiGet<Persona[]>('/api/users'))
-    } catch {
-      onNotice('No se pudo cargar el personal')
     }
   }
 
@@ -103,11 +84,6 @@ export default function SettingsScreen(props: {
     apiGet<Terminal[]>('/api/terminals')
       .then((lista) => {
         if (!cancelled) setCajas(lista)
-      })
-      .catch(() => undefined)
-    apiGet<Persona[]>('/api/users')
-      .then((lista) => {
-        if (!cancelled) setPersonas(lista)
       })
       .catch(() => undefined)
     return () => {
@@ -492,138 +468,6 @@ export default function SettingsScreen(props: {
                 </div>
               </div>
 
-              <div className="border-t border-zinc-100 pt-4">
-                <h2 className="pos-title pos-title--sm">Personas</h2>
-                <p className="mt-1 text-sm text-zinc-500">
-                  Al abrir el POS cada quien entra con su nombre y PIN, así cada venta queda con
-                  responsable. Solo administración puede dar de alta o cambiar PIN.
-                </p>
-                <div className="mt-3 space-y-2">
-                  {personas.map((u) => (
-                    <div key={u.id} className="flex items-center justify-between rounded-xl bg-zinc-50 px-3 py-2">
-                      {editando === u.id ? (
-                        <div className="flex flex-1 flex-wrap items-center gap-2">
-                          <input
-                            value={editPersona.name}
-                            onChange={(e) => setEditPersona({ ...editPersona, name: e.target.value })}
-                            className="w-40 rounded-lg border border-zinc-200 px-2 py-1.5 text-sm"
-                          />
-                          <input
-                            value={editPersona.pin}
-                            onChange={(e) => setEditPersona({ ...editPersona, pin: e.target.value.replace(/\D/g, '') })}
-                            placeholder="Nuevo PIN"
-                            className="w-32 rounded-lg border border-zinc-200 px-2 py-1.5 text-sm"
-                          />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                const body: Record<string, unknown> = { name: editPersona.name.trim() }
-                                if (editPersona.pin) body.pin = editPersona.pin
-                                await apiPut(`/api/users/${u.id}`, body)
-                                setEditando(null)
-                                setEditPersona({ name: '', pin: '' })
-                                onNotice('Persona actualizada')
-                                await cargarPersonas()
-                              } catch (err) {
-                                onNotice(err instanceof Error ? err.message : 'No se pudo actualizar')
-                              }
-                            }}
-                            className="rounded-lg bg-emerald-800 px-3 py-1.5 text-xs font-bold text-white"
-                          >
-                            Guardar
-                          </button>
-                          <button type="button" onClick={() => setEditando(null)} className="text-xs font-bold text-zinc-500">
-                            Cancelar
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <span className={`text-sm font-semibold ${u.is_active ? 'text-zinc-800' : 'text-zinc-400 line-through'}`}>
-                            {u.name}
-                            <span className="ml-2 text-xs font-normal text-zinc-500">
-                              {u.role === 'admin' ? 'Administración' : 'Caja'}
-                            </span>
-                          </span>
-                          <div className="flex gap-3">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditando(u.id)
-                                setEditPersona({ name: u.name, pin: '' })
-                              }}
-                              className="text-xs font-bold text-emerald-800 hover:underline"
-                            >
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await apiDelete(`/api/users/${u.id}`)
-                                  onNotice(`${u.name} quedó fuera de la lista`)
-                                  await cargarPersonas()
-                                } catch (err) {
-                                  onNotice(err instanceof Error ? err.message : 'No se pudo dar de baja')
-                                }
-                              }}
-                              className="text-xs font-bold text-red-600 hover:underline"
-                            >
-                              Dar de baja
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-3 grid grid-cols-[1fr_7rem_8rem_auto] gap-2">
-                  <input
-                    value={nuevaPersona.name}
-                    onChange={(e) => setNuevaPersona({ ...nuevaPersona, name: e.target.value })}
-                    placeholder="Nombre"
-                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
-                  />
-                  <input
-                    value={nuevaPersona.pin}
-                    onChange={(e) => setNuevaPersona({ ...nuevaPersona, pin: e.target.value.replace(/\D/g, '') })}
-                    placeholder="PIN"
-                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
-                  />
-                  <select
-                    value={nuevaPersona.role}
-                    onChange={(e) => setNuevaPersona({ ...nuevaPersona, role: e.target.value })}
-                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
-                  >
-                    <option value="cajero">Caja</option>
-                    <option value="admin">Administración</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!nuevaPersona.name.trim() || !nuevaPersona.pin) {
-                        onNotice('Escribe nombre y PIN (4 a 6 números)')
-                        return
-                      }
-                      try {
-                        await apiPost('/api/users', {
-                          name: nuevaPersona.name.trim(),
-                          pin: nuevaPersona.pin,
-                          role: nuevaPersona.role
-                        })
-                        setNuevaPersona({ name: '', pin: '', role: 'cajero' })
-                        onNotice('Persona agregada')
-                        await cargarPersonas()
-                      } catch (err) {
-                        onNotice(err instanceof Error ? err.message : 'No se pudo agregar')
-                      }
-                    }}
-                    className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700"
-                  >
-                    Agregar
-                  </button>
-                </div>
-              </div>
           </>
         </div>
 

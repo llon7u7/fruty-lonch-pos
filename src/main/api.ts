@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Db, hashPin, type SqlValue } from './db'
+import { Db, type SqlValue } from './db'
 import { getSettings, setSetting, type AppSettings } from './settings'
 import { PrinterService, buildTicket, type ReceiptItem, type TicketPayment } from './printer'
 import { readMenuTheme, writeMenuTheme, type MenuTheme } from './themes'
@@ -403,21 +403,6 @@ interface OrderLineInput {
   options: Array<{ option_group_id: number; item_ids: number[] }>
 }
 
-interface UserRow {
-  id: number
-  name: string
-  pin_hash: string
-  pin_salt: string
-  role: string
-  is_active: number
-}
-
-function listUsers(db: Db): Array<{ id: number; name: string; role: string; is_active: boolean }> {
-  return db
-    .all<UserRow>('SELECT id, name, pin_hash, pin_salt, role, is_active FROM users ORDER BY id')
-    .map((u) => ({ id: Number(u.id), name: u.name, role: u.role, is_active: Number(u.is_active) === 1 }))
-}
-
 function registerName(db: Db, registerId: number | null): string | null {
   if (registerId === null) return null
   const row = db.get<{ name: string }>('SELECT name FROM terminals WHERE id = ?', registerId)
@@ -510,19 +495,7 @@ function orderSummary(db: Db, orderId: number): Record<string, unknown> {
 
 export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterService, hub: WsHub): Router {
   const router = Router()
-  const sessions = new Map<string, { expiresAt: number; userId?: number; name?: string; role?: string }>()
-  const sessionInfoFor = (req: Request): { userId: number; name: string; role: string } | null => {
-    const header = req.headers.authorization ?? ''
-    const token = header.startsWith('Bearer ') ? header.slice(7) : ''
-    if (token === '') return null
-    const session = sessions.get(token)
-    if (!session || session.userId === undefined || !session.name || !session.role) return null
-    if (session.expiresAt < Date.now()) {
-      sessions.delete(token)
-      return null
-    }
-    return { userId: session.userId, name: session.name, role: session.role }
-  }
+  const sessions = new Map<string, { expiresAt: number }>()
   const sessionFor = (req: Request): boolean => {
     const header = req.headers.authorization ?? ''
     const token = header.startsWith('Bearer ') ? header.slice(7) : ''
@@ -1243,127 +1216,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     }
     db.run('DELETE FROM terminals WHERE id = ?', id)
     ok(res, { name: terminal.name, deactivated: false, orders: 0 })
-  })
-
-  router.get('/users', (_req, res) => {
-    ok(res, listUsers(db))
-  })
-
-  router.post('/users', (req, res) => {
-    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
-    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : ''
-    if (name === '') {
-      fail(res, 400, 'Escribe el nombre de la persona')
-      return
-    }
-    if (!/^\d{4,6}$/.test(pin)) {
-      fail(res, 400, 'El PIN debe tener de 4 a 6 números')
-      return
-    }
-    if (db.get('SELECT id FROM users WHERE name = ?', name)) {
-      fail(res, 409, 'Ya existe alguien con ese nombre')
-      return
-    }
-    const salt = randomBytes(16).toString('hex')
-    const role = req.body?.role === 'admin' ? 'admin' : 'cajero'
-    const r = db.run(
-      'INSERT INTO users (name, pin_hash, pin_salt, role, created_at) VALUES (?, ?, ?, ?, ?)',
-      name,
-      hashPin(pin, salt),
-      salt,
-      role,
-      new Date().toISOString()
-    )
-    ok(res, { id: Number(r.lastInsertRowid), name, role })
-  })
-
-  router.put('/users/:id', (req, res) => {
-    const id = asInt(req.params.id)
-    const user = id === null ? null : db.get<{ id: number; name: string; role: string }>('SELECT id, name, role FROM users WHERE id = ?', id)
-    if (!user) {
-      fail(res, 404, 'Persona no encontrada')
-      return
-    }
-    const name = typeof req.body?.name === 'string' && req.body.name.trim() !== '' ? req.body.name.trim() : user.name
-    const role = req.body?.role === 'admin' || req.body?.role === 'cajero' ? req.body.role : user.role
-    const isActive = typeof req.body?.is_active === 'boolean' ? (req.body.is_active ? 1 : 0) : undefined
-    if (db.get('SELECT id FROM users WHERE name = ? AND id <> ?', name, id)) {
-      fail(res, 409, 'Ya existe alguien con ese nombre')
-      return
-    }
-    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : ''
-    if (pin !== '' && !/^\d{4,6}$/.test(pin)) {
-      fail(res, 400, 'El PIN debe tener de 4 a 6 números')
-      return
-    }
-    if (pin !== '') {
-      const salt = randomBytes(16).toString('hex')
-      const active = isActive === undefined ? null : isActive
-      if (active === null) {
-        db.run('UPDATE users SET name = ?, role = ?, pin_hash = ?, pin_salt = ? WHERE id = ?', name, role, hashPin(pin, salt), salt, id)
-      } else {
-        db.run('UPDATE users SET name = ?, role = ?, is_active = ?, pin_hash = ?, pin_salt = ? WHERE id = ?', name, role, active, hashPin(pin, salt), salt, id)
-      }
-    } else if (isActive === undefined) {
-      db.run('UPDATE users SET name = ?, role = ? WHERE id = ?', name, role, id)
-    } else {
-      db.run('UPDATE users SET name = ?, role = ?, is_active = ? WHERE id = ?', name, role, isActive, id)
-    }
-    ok(res, { id, name, role, is_active: isActive === undefined ? undefined : isActive === 1 })
-  })
-
-  router.delete('/users/:id', (req, res) => {
-    const id = asInt(req.params.id)
-    const user = id === null ? null : db.get<{ id: number; name: string; role: string }>('SELECT id, name, role FROM users WHERE id = ?', id)
-    if (!user) {
-      fail(res, 404, 'Persona no encontrada')
-      return
-    }
-    if (user.role === 'admin' && Number(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND is_active = 1")?.n ?? 0) <= 1) {
-      fail(res, 409, 'No puedes dar de baja al único administrador')
-      return
-    }
-    db.run('UPDATE users SET is_active = 0 WHERE id = ?', id)
-    ok(res, { name: user.name })
-  })
-
-  /** Login del punto de venta: nombre + PIN. Devuelve el token con el rol ya resuelto. */
-  router.post('/auth/session', (req, res) => {
-    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
-    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : ''
-    if (name === '' || pin === '') {
-      fail(res, 400, 'Elige tu nombre y escribe tu PIN')
-      return
-    }
-    const user = db.get<UserRow>('SELECT id, name, pin_hash, pin_salt, role, is_active FROM users WHERE name = ?', name)
-    if (!user || Number(user.is_active) !== 1) {
-      fail(res, 401, 'No encontramos a esa persona (o está dada de baja)')
-      return
-    }
-    if (hashPin(pin, user.pin_salt) !== user.pin_hash) {
-      fail(res, 401, 'PIN incorrecto')
-      return
-    }
-    for (const [token, s] of sessions) {
-      if (s.expiresAt < Date.now()) sessions.delete(token)
-    }
-    const token = randomBytes(24).toString('hex')
-    sessions.set(token, { expiresAt: Date.now() + SESSION_TTL_MS, userId: Number(user.id), name: user.name, role: user.role })
-    db.run('INSERT INTO activity_log (created_at, type, message) VALUES (?, ?, ?)', new Date().toISOString(), 'acceso', `${user.name} (${user.role}) abrió sesión`)
-    ok(res, {
-      token,
-      expires_in: Math.floor(SESSION_TTL_MS / 1000),
-      user: { id: Number(user.id), name: user.name, role: user.role }
-    })
-  })
-
-  router.get('/auth/session', (req, res) => {
-    const session = sessionInfoFor(req)
-    if (!session) {
-      fail(res, 401, 'Sesión no válida')
-      return
-    }
-    ok(res, { user: { id: session.userId, name: session.name, role: session.role } })
   })
 
   router.post('/auth/logout', (req, res) => {

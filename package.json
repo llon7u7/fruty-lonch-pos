@@ -15,7 +15,6 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "dist": "npm run build && electron-builder",
-    "reset-pin": "node scripts/reset-admin-pin.cjs",
     "client": "FRUTY_SERVER_URL=http://127.0.0.1:4780 electron-vite dev",
     "client:ip": "node scripts/configurar-cliente.cjs"
   },

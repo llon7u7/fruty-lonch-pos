@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync } from 'node:crypto'
+import { scryptSync } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -70,18 +70,6 @@ export class Db {
       for (const nombre of ['Caja 1', 'Caja 2']) {
         this.run('INSERT INTO terminals (name, created_at) VALUES (?, ?)', nombre, new Date().toISOString())
       }
-    }
-    // Usuario inicial: el dueño/encargado. El PIN se cambia desde Ajustes.
-    if (this.get<{ n: number }>('SELECT COUNT(*) AS n FROM users')?.n === 0) {
-      const salt = randomBytes(16).toString('hex')
-      this.run(
-        'INSERT INTO users (name, pin_hash, pin_salt, role, created_at) VALUES (?, ?, ?, ?, ?)',
-        'Administrador',
-        hashPin('1234', salt),
-        salt,
-        'admin',
-        new Date().toISOString()
-      )
     }
     // Limpieza: pedidos que quedaron 'pendiente' sin nada del menú del día (papas, tiendita,
     // hielo, bebidas) nunca fueron a la cocina, así que se marcan entregados de una vez; si no se

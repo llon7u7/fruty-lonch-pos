@@ -115,13 +115,14 @@ Corte de caja = comparar lo esperado (`payments` por `cash/…`) + `opening_cash
   "Cajas registradas" y cada equipo elige la suya ("Esta caja"). El nombre viaja en la cabecera
   `x-fruty-terminal`; si no existe en la tabla el pedido se guarda **sin** `register_id` (no se
   rechaza la venta). Con ventas registradas la caja no se borra, se desactiva.
-- `users(id, name, pin_hash, pin_salt, role, is_active, created_at)`: el PIN **nunca** se guarda
-  en claro (`hashPin()` = scrypt con sal). El primer usuario es `Administrador` con PIN `1234`.
-  `role` ∈ `admin` | `cajero`; solo `admin` puede dar de alta/baja cajas y personal y abrir/cerrar
-  el turno. El POS pide nombre + PIN al abrir (`POST /api/auth/session`) y manda el token Bearer en
-  cada llamada. Las sesiones viven **en memoria**: al reiniciar el servidor hay que entrar de nuevo.
-- Las **sesiones de caja** no viven en la DB: el POS guarda el token y el nombre de la caja en
-  `localStorage` (`fruty.session`, `fruty.terminal`).
+- `users(id, name, pin_hash, pin_salt, role, is_active, created_at)`: **tabla sin uso**. Se conservó
+  por si algún día se quiere el control de vuelta (el PIN nunca se guarda en claro, `hashPin()` =
+  scrypt con sal), pero el POS no pide nombre ni PIN, no hay pantalla de acceso y las rutas de
+  usuarios se eliminaron. Los pedidos **no** guardan responsable: quien cobra es la caja
+  (`orders.register_id`).
+- El único candado que queda es el **PIN de completado**: el setting `orders_complete_pin` lo pide
+  `POST /api/auth/login` y el token que devuelve (vive en memoria, expira) es lo único que acepta
+  `POST /api/orders/:id/complete`. Sin ese PIN la pantalla de cocina no marca pedidos.
 
 **El dinero cuenta mientras el pedido no esté cancelado.** Turno, corte y reportes filtran por
 `status IN ('pendiente','completado','entregado')` (`PAID_STATUSES` en `api.ts`): que la cocina lo
