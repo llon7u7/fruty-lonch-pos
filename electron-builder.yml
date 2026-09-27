@@ -1,0 +1,21 @@
+appId: com.frutylonch.pos
+productName: Fruty Lonch POS
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/**
+  - templates/**
+  - "!src/*"
+  - "!docs/*"
+  - "!scripts/*"
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+linux:
+  target:
+    - AppImage

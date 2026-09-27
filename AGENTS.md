@@ -1,0 +1,227 @@
+# AGENTS.md — Fruty Lonch POS
+
+Esta guía da contexto a cualquier agente de IA que trabaje en este repositorio.
+**Léela primero.** Para el plan detallado, esquema de datos y pendientes revisa `docs/`.
+
+## Qué es este proyecto
+
+Punto de venta para **Fruty Lonch**, un restaurante + tiendita (México). Cobran el platillo
+según tamaño/opciones (p. ej. guisado con 2 guarniciones), el menú cambia **cada día**
+(y a veces se repite por dos días), venden a llevar en efectivo/tarjeta/transferencia,
+piden **corte de caja por turno** e **impresión de tickets** (impresora aún sin modelo
+confirmado).
+
+## Arquitectura (resumen)
+
+- **App de escritorio (Electron)** = el sistema base. Corre un servidor HTTP+WebSocket interno.
+- **Servidor embebido (Express + ws)** en el proceso principal de Electron, puerto `4780`
+  (configurable). Sírve API REST + las dos pantallas web + archivos estáticos.
+- **3 modos de la misma app React** (se eligen por ruta):
+  - `/` → POS (ventana de Electron)
+  - `/menu` → menú público (plantilla editable, colores del logo)
+  - `/pedidos` → lista de pedidos en tiempo real
+- **Base de datos SQLite** vía `node:sqlite` integrado (cero dependencias nativas, no hay
+  que compilar nada). Un archivo `fruty-pos.db` + WAL.
+- **Impresora**: adaptador por capas (stub en F0, se implementa en F3). Ver `docs/PRINTER.md`.
+
+```
+Electron (processo principal: src/main)
+   ├─ index.ts      → ciclo de vida + ventana POS
+   ├─ server.ts     → Express + buildApp/startServer (rutas API acá o en api.ts)
+   ├─ api.ts        → Router con todo el CRUD + menú diario + theme + printer
+   ├─ hub.ts        → WsHub (WebSocket /ws, broadcast)
+   ├─ db/           → Db wrapper (node:sqlite), SCHEMA, seed de demostración
+   ├─ settings.ts   → getSettings/setSetting (IVa, colores, impresora...)
+   ├─ themes.ts     → plantillas del menú (default con colores del logo)
+   └─ printer/      → PrinterService (stub)
+Renderer (src/renderer) → React + Tailwind, modos por ruta (App.tsx)
+```
+
+## Stack y versiones (pinneadas)
+
+TypeScript estricto · Electron 44 · electron-vite 5 (Vite 7) · React 19 · Tailwind 4 ·
+Express 5 · ws · `node:sqlite` (Node 24 dentro de Electron 44).
+
+## Comandos
+
+```bash
+npm run dev           # electron-vite dev: ventana Electron + HMR (renderer en :5173, proxy /api y /ws → :4780)
+npm run typecheck     # tsc en main+preload y en renderer
+npm run build         # electron-vite build → out/{main,preload,renderer}
+npm run start         # electron-vite preview (requiere build previo)
+npm run server        # servidor standalone con Node puro (out/main/server.js)
+npm run dist          # build + instalador de Windows (electron-builder) [fase F6]
+npm run reset-pin     # deja el PIN del administrador en 1234 (rescate si se olvida)
+```
+
+Requisitos del entorno: **Node ≥ 22.12** (se usa `node:sqlite`). Archivo de config: `electron.vite.config.ts`.
+
+## Verificación (hazlo después de cada cambio)
+
+```bash
+npm run typecheck && npm run build
+```
+
+Luego probar el servidor standalone (arranca y cierra en el mismo proceso para evitar
+procesos huérfanos):
+
+```bash
+node -e "const { startServer } = require('./out/main/server.js'); const d={dataDir:'/tmp/fruty-test',staticDir:require('path').join(process.cwd(),'out/renderer'),templatesDir:'/tmp/fruty-test/templates'}; startServer(d,4970).then(async s=>{const r=await fetch('http://127.0.0.1:'+s.port+'/api/health'); console.log(await r.json()); s.server.close()})"
+```
+
+**OJO:** el proceso principal de Electron requiere pantalla; si el entorno es headless
+verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run dev`.
+
+## Convenciones
+
+- **UI en español** (los tickets también). Moneda MXN, IVA 16% configurable.
+- El renderer **nunca** toca la DB: todo se hace por `fetch('/api/...')` (en dev, Vite
+  proxea /api y /files a :4780; en prod, mismo origen :4780). Sin CORS.
+- WebSockets: hub en `src/main/hub.ts` (`WsHub.broadcast`) → `/ws`; cliente en `shared/ws.ts`.
+  `/pedidos` consume `ws`; `/menu` es solo lectura de la API. En dev la **app de escritorio no
+  pasa por el proxy de Vite** para /ws: el preload (`src/preload/index.ts`, recibe
+  `--fruty-port`) expone `window.fruty.port` y `dialWs()` va directo a `127.0.0.1:<puerto>`;
+  sin eso el proxy suelta `write EPIPE` / `read ECONNRESET` en la terminal cada reinicio.
+  En navegador (sin preload) `dialWs()` usa el mismo origen.
+- **Caja 2 = cliente (F8b)**: `src/main/client-mode.ts` resuelve la dirección del servidor en este
+  orden: `--server=`, `FRUTY_SERVER_URL`, archivo `fruty-server.json` en el userData. Si hay
+  dirección, la app **no** arranca servidor propio: carga `http://<caja1>/` (el renderer lo sirve
+  la Caja 1, así que `/api` y `/ws` son del mismo origen y no hay CORS ni doble base). Sin
+  dirección arranca como siempre (Caja 1). `scripts/configurar-cliente.cjs <ip>` escribe el
+  archivo; `npm run reset-pin`-style: `node scripts/configurar-cliente.cjs servidor` lo borra.
+  Si la carga falla, `did-fail-load` muestra una pantalla local con un enlace "Reintentar"
+  (mientras tanto no se cobra nada): el enlace navega a la dirección del servidor, así que
+  funciona aunque la app se haya quedado en un `data:` URL (con `location.reload()` no
+  serviría, porque solo recargaría esa pantalla local). Con la app abierta pero el servidor caído,
+  `shared/connection.ts` (alimentado por el `/api/health` cada 5 s de `POSApp`) deshabilita el
+  botón de cobrar y avisa; al volver el servidor se rehabilita solo.
+  OJO: el `FRUTY_DATA_DIR` solo mueve la base del **servidor**; el `localStorage` de la app
+  (sesión y caja) vive en el userData de Electron.
+- **Impresora**: es del **servidor** (Caja 1). En modo cliente el ticket de la Caja 2 se imprime
+  en la impresora configurada en la Caja 1; si se quiere una por caja falta el enrutado por
+  impresora (ver `docs/TODO.md`, F7/F8).
+- **Cajas y personas (F8a)**: cada equipo manda su nombre de caja en la cabecera
+  `x-fruty-terminal` (`registerOf()` en `api.ts` la resuelve contra la tabla `terminals`; si el
+  nombre no existe, el pedido se guarda sin cajón en vez de rechazar la venta). El renderer lo
+  manda siempre desde `localStorage` (`fruty.terminal`, se elige en Ajustes → "Esta caja"; si hay
+  una sola caja activa se autoelige). El POS exige sesión: `POST /api/auth/session` (nombre + PIN)
+  devuelve un token Bearer que `shared/api.ts` agrega a cada llamada; `shared/session.ts` lo
+  guarda en `localStorage` y `isAdmin()` controla las altas/bajas de cajas y personal (403). El PIN
+  se guarda con `hashPin()` (scrypt + sal) y el inicial es **Administrador / 1234**;
+  `npm run reset-pin [PIN]` lo rescata. Las sesiones viven en memoria: reiniciar el servidor
+  cierra las sesiones y el POS vuelve a pedir el PIN.
+- **Impresión de tickets**: si la impresora falla, el pedido queda con `printed_at = null` y en
+  Pedidos sale el botón **"Ticket sin imprimir · imprimir"** (un POST normal, no una
+  reimpresión) para reintentarlo; solo cuando sale bien se marca como impreso.
+  `orders.printed_at`/`print_count` hacen la impresión idempotente.
+  `POST /api/orders/:id/print` responde **409** si el ticket ya salió, salvo que se mande
+  `{ reprint: true }` (imprime con banner `*** REIMPRESIÓN ***`). Si la impresora falla
+  (`ok: false`) NO se marca como impreso, para poder reintentar.
+- **Folios**: `MAX(order_number)+1` se calcula **dentro** de la transacción de creación (node:sqlite
+  es síncrono, así que dos cajas no pueden sacar el mismo folio) y `order_number` es `UNIQUE` como
+  segunda barrera. `PRAGMA busy_timeout = 5000` hace que las escrituras esperen en vez de tirar
+  `SQLITE_BUSY`.
+- Las columnas nuevas de `orders` se agregan en `migrate()`, **nunca** en el `SCHEMA`: un
+  `CREATE INDEX` sobre una columna que todavía no existe rompe la apertura de cualquier base ya
+  instalada.
+- **No se añaden comentarios al código** salvo que se pidan; el contexto vive en `docs/`.
+- Mantener `strict` TS, sin `any` innecesarios. No meter dependencias que requieran
+  **compilación nativa** (gcc/g++ no está disponible; por eso `node:sqlite`).
+- `node:sqlite` API: `get/all/run/exec` del wrapper `Db` en `src/main/db/index.ts`.
+  Los IDs vienen como `number | bigint` → convertirlos con `Number(rows.x)`.
+- **Fechas: la gente piensa en hora local, la DB guarda UTC.** `created_at`/`opened_at` son
+  `toISOString()` (UTC) y el renderer manda fechas locales (`todayISO()` con el offset). Por eso
+  los filtros por día **no** pueden usar `substr(created_at, 1, 10)`: en CDMX (UTC-6) desde las
+  18:00 la fecha UTC ya es del día siguiente. Usar `localDayStart(dateISO, dayOffset)` de
+  `api.ts` y comparar `created_at >= ? AND created_at < ?` (los defaults de fecha del server
+  son `todayLocalISO()`, nunca `toISOString().slice(0,10)`).
+
+## Mapa de rutas de la API
+
+`GET /api/health` · `GET/PUT /api/settings` · `GET/POST /api/terminals` + `PUT/DELETE
+/api/terminals/:id` · `GET/POST /api/users` + `PUT/DELETE /api/users/:id` ·
+`POST /api/auth/session` + `GET /api/auth/session` + `POST /api/auth/logout` ·
+`GET /api/categories` + `POST` + `PUT/DELETE
+/api/categories/:id` + `PUT /api/categories/reorder` (antes de `:id`) · `GET /api/products`
++ `POST` + `PUT/DELETE /api/products/:id` + `POST /api/products/:id/photo` · `GET /api/option-groups` + `POST` +
+`PUT/DELETE /api/option-groups/:id` · `GET /api/daily-menu?date=&todays=&all=&active=1` ·
+`POST /api/daily-menu/upsert|remove|copy|fill|clear` · `GET /api/orders?date=&status=` + `POST`
++ `POST /api/orders/:id/cancel` + `POST /api/orders/:id/complete` + `POST /api/orders/:id/deliver` +
+`POST /api/orders/:id/print` ·
+`GET /api/theme` · `POST /api/auth/login` · `GET|POST /api/shifts...` ·
+`GET/POST /api/suppliers` + `PUT/DELETE /api/suppliers/:id` + `GET /api/suppliers/:id/payments` +
+`POST /api/suppliers/:id/pay` + `DELETE /api/supplier-payments/:id` ·
+`GET /api/reports/summary|cash-cut` · `POST /api/printer/test` · `GET /api/info` · `/ws`
+
+Archivos subidos (fotos de platillos, guardadas en `dataDir/uploads`): se sirven por
+`GET /files/...` (ruta estática en `server.ts`, antes del catch-all SPA). Las fotos llegan
+como **data-URL base64 en JSON**, por eso `express.json({ limit: '8mb' })`: con el límite
+default (100 kB) el body-parser cortaba con 413 antes de validar los 4 MB de la ruta.
+
+Respuestas estandarizadas: `{ ok: true, data }` o `{ ok: false, error }`.
+Rutas con parámetro (`:id`) nunca deben definirse antes que una fija tipo `reorder`
+(Express resuelve en orden de registro).
+
+## Dónde está cada cosa
+
+| Área            | Archivo(s)                                              |
+|-----------------|---------------------------------------------------------|
+| Servidor/API    | `src/main/server.ts`, `src/main/api.ts`                 |
+| WebSocket       | `src/main/hub.ts`                                       |
+| DB (wrappper)   | `src/main/db/index.ts` (SCHEMA aquí)                    |
+| Datos demo      | `src/main/db/seed.ts`                                   |
+| Config app      | `src/main/settings.ts`                                  |
+| Plantillas menú | `src/main/themes.ts`, `templates/menu/default/theme.json` |
+| Impresora       | `src/main/printer/index.ts`                             |
+| POS             | `src/renderer/src/pos/POSApp.tsx`                       |
+| Pedidos (caja)  | `src/renderer/src/pos/orders/OrdersScreen.tsx`         |
+| Proveedores     | `src/renderer/src/pos/suppliers/SuppliersScreen.tsx`    |
+| Catálogo        | `src/renderer/src/pos/catalog/CatalogScreen.tsx`        |
+| Menú del día    | `src/renderer/src/pos/menu/MenuScreen.tsx`              |
+| Modal genérico  | `src/renderer/src/pos/components/Modal.tsx`             |
+| Menú público    | `src/renderer/src/menu-display/MenuDisplay.tsx`         |
+| Pedidos (cocina monitor) | `src/renderer/src/orders-display/OrdersDisplay.tsx` |
+| Completado (cocina)      | `src/renderer/src/orders-display/CompleterScreen.tsx` |
+| Tipos/formatos  | `src/renderer/src/shared/*`                             |
+
+## Estado actual
+
+F0, F1 y F1b completas (cimientos + catálogo + menú diario + fotos/slides del menú público).
+**Lo que no está en el menú del día no es pedido**: papas, tiendita, hielo, bebidas (categorías con
+`is_daily_menu = 0` o la categoría `Bebidas`) se pagan y se entregan en el acto: el pedido nace
+`entregado` con `delivered_by = 'inmediato'` y no sale en ninguna pantalla de cocina. La regla está
+solo en `orderNeedsKitchen()` (`api.ts`) y el resumen del pedido trae `kitchen: boolean`.
+
+**Estados de pedido**: `pendiente` → `completado` (cocina, `/completar` con PIN) → `entregado`
+(caja, pestaña Pedidos del POS). Solo `entregado` desaparece de `/pedidos`; el dinero cuenta en los
+tres (`PAID_STATUSES`). `/pedidos` muestra solo folio, hora, estado y notas. La migración de los
+estados viejos está en `migrate()` de `src/main/db/index.ts`.
+
+**F2 (venta/carrito/cobro) completa**: al crear un pedido la API valida opciones
+(`min/max_select`, `is_required`, grupos que pertenezcan al platillo), calcula
+subtotal/IVA/total desde el snapshot (`daily_menu.price_override` si existe), exige que
+los pagos `cash/card/transfer` cubran el total (±0.005), asigna `order_number`
+correlativo y `shift_id` si hay turno abierto, y emite `order_created` por WS. El POS
+usa `SaleScreen.tsx` (carrito, modal de opciones, notas) + `PaymentModal.tsx` (cobro
+mezclado con billetes y cambio). La cancelación de un pedido cobrado lo pasa a
+`cancelled` con registro en `activity_log`.
+
+Además existe el método de pago **`nota`** (personal del comedor / empleados del
+aeropuerto): precio fijo (`nota_amount`, default 80) sin importar lo consumido, es el
+único método del pedido, el monto lo impone el servidor, `subtotal/iva/total` se derivan
+del precio fijo, `received` = 0, no entra al efectivo esperado del corte y su ticket se
+imprime sin platillos ni importes (solo encabezado, folio, fecha y pie). Se documentó en
+`docs/TODO.md` (F2b) y `docs/DATA_MODEL.md`. Siguiente: **F3** — ver `docs/TODO.md`.
+
+El menú público (`/menu`) soporta tres modos por el setting `menu_display_mode`
+(`list`, `slides`, `auto`; configurable en el POS, panel "Pantallas remotas"): lista
+tradicional, presentación de slides con la foto de cada platillo, o cambio automático
+entre ambas. Las fotos son archivos locales (no internet): se suben desde Catálogo
+(pestaña Platillos → editar) y se sirven vía `/files`. En dev, Vite proxea `/files` a
+`:4780`. Es una decisión pendiente del cliente conservar ambos modos o solo uno.
+
+**Red local / internet**: habrá internet, pero **solo para los equipos del negocio**
+(pantallas del menú y el sistema POS). A los clientes NO se les da WiFi ni QR (decisión
+del dueño, para que no vayan "por el internet"). El menú lo sirve la PC de caja por la
+red local (`/menu`), así que funciona incluso si el internet se cae; las pantallas del
+menú solo necesitan estar en la misma red que la PC.

@@ -1,0 +1,299 @@
+import { randomBytes, scryptSync } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { seedDemoData } from './seed'
+
+export type SqlValue = string | number | bigint | null | Uint8Array
+
+/** PIN de un usuario: nunca se guarda en claro, solo el hash con su sal. */
+export function hashPin(pin: string, salt: string): string {
+  return scryptSync(pin, salt, 64).toString('hex')
+}
+
+export class Db {
+  private constructor(private db: DatabaseSync) {}
+
+  static open(dataDir: string): Db {
+    mkdirSync(dataDir, { recursive: true })
+    const db = new DatabaseSync(join(dataDir, 'fruty-pos.db'))
+    db.exec('PRAGMA journal_mode = WAL')
+    db.exec('PRAGMA foreign_keys = ON')
+    // Con dos cajas cobrando a la vez las escrituras se enciman; que espere el turno en vez de
+    // tirar SQLITE_BUSY (el bloqueo dura microsegundos porque todo es síncrono).
+    db.exec('PRAGMA busy_timeout = 5000')
+    const instance = new Db(db)
+    instance.exec(SCHEMA)
+    instance.migrate()
+    instance.seed()
+    instance.run("UPDATE categories SET is_daily_menu = 0 WHERE lower(name) = 'tiendita'")
+    return instance
+  }
+
+  private migrate(): void {
+    const categoryCols = this.all<{ name: string }>('PRAGMA table_info(categories)')
+    if (!categoryCols.some((c) => c.name === 'is_daily_menu')) {
+      this.exec('ALTER TABLE categories ADD COLUMN is_daily_menu INTEGER NOT NULL DEFAULT 1')
+    }
+    this.run("UPDATE categories SET is_daily_menu = 0 WHERE lower(name) = 'tiendita'")
+    const cols = this.all<{ name: string }>('PRAGMA table_info(orders)')
+    if (!cols.some((c) => c.name === 'received')) {
+      this.exec('ALTER TABLE orders ADD COLUMN received REAL NOT NULL DEFAULT 0')
+    }
+    if (!cols.some((c) => c.name === 'completed_at')) {
+      this.exec('ALTER TABLE orders ADD COLUMN completed_at TEXT')
+      this.exec('ALTER TABLE orders ADD COLUMN completed_by TEXT')
+    }
+    if (!cols.some((c) => c.name === 'delivered_at')) {
+      this.exec('ALTER TABLE orders ADD COLUMN delivered_at TEXT')
+      this.exec('ALTER TABLE orders ADD COLUMN delivered_by TEXT')
+    }
+    // Estados del jefe: pendiente -> completado (cocina) -> entregado (caja). Los valores viejos
+    // ('open'/'paid' = cobrado sin surtir, 'completed' = surtido y ya entregado) se renombran una
+    // sola vez: al no quedar filas con el valor viejo, volver a correrlo no hace nada.
+    this.run("UPDATE orders SET status = 'pendiente' WHERE status IN ('open', 'paid')")
+    this.run("UPDATE orders SET status = 'entregado' WHERE status = 'completed'")
+    this.run("UPDATE orders SET delivered_at = completed_at, delivered_by = completed_by WHERE status = 'entregado' AND delivered_at IS NULL")
+    if (!cols.some((c) => c.name === 'register_id')) {
+      this.exec('ALTER TABLE orders ADD COLUMN register_id INTEGER REFERENCES terminals(id) ON DELETE SET NULL')
+    }
+    if (!cols.some((c) => c.name === 'printed_at')) {
+      this.exec('ALTER TABLE orders ADD COLUMN printed_at TEXT')
+      this.exec('ALTER TABLE orders ADD COLUMN print_count INTEGER NOT NULL DEFAULT 0')
+    }
+    this.exec('CREATE INDEX IF NOT EXISTS idx_orders_register ON orders (register_id)')
+    // Cajas: la base es la lista de puntos de venta (caja 1, caja 2...). Cada equipo elige la
+    // suya en Ajustes y la manda en cada llamada para que el pedido quede de quién es.
+    if (this.get<{ n: number }>('SELECT COUNT(*) AS n FROM terminals')?.n === 0) {
+      this.run('INSERT INTO terminals (name, created_at) VALUES (?, ?)', 'Caja 1', new Date().toISOString())
+    }
+    // Usuario inicial: el dueño/encargado. El PIN se cambia desde Ajustes.
+    if (this.get<{ n: number }>('SELECT COUNT(*) AS n FROM users')?.n === 0) {
+      const salt = randomBytes(16).toString('hex')
+      this.run(
+        'INSERT INTO users (name, pin_hash, pin_salt, role, created_at) VALUES (?, ?, ?, ?, ?)',
+        'Administrador',
+        hashPin('1234', salt),
+        salt,
+        'admin',
+        new Date().toISOString()
+      )
+    }
+    // Limpieza: pedidos que quedaron 'pendiente' sin nada del menú del día (papas, tiendita,
+    // hielo, bebidas) nunca fueron a la cocina, así que se marcan entregados de una vez; si no se
+    // quedarían atascados sin poder completarse ni entregarse.
+    this.run(
+      `UPDATE orders
+          SET status = 'entregado',
+              delivered_at = COALESCE(delivered_at, created_at),
+              delivered_by = COALESCE(delivered_by, 'inmediato')
+        WHERE status = 'pendiente'
+          AND id NOT IN (
+            SELECT oi.order_id
+              FROM order_items oi
+              LEFT JOIN products p ON p.id = oi.product_id
+              LEFT JOIN categories c ON c.id = p.category_id
+             WHERE c.is_daily_menu = 1 AND lower(c.name) <> 'bebidas'
+          )`
+    )
+  }
+
+  exec(sql: string): void {
+    this.db.exec(sql)
+  }
+
+  all<T = Record<string, unknown>>(sql: string, ...params: SqlValue[]): T[] {
+    return this.db.prepare(sql).all(...params) as unknown as T[]
+  }
+
+  get<T = Record<string, unknown>>(sql: string, ...params: SqlValue[]): T | undefined {
+    return this.db.prepare(sql).get(...params) as unknown as T | undefined
+  }
+
+  run(sql: string, ...params: SqlValue[]): { changes: number | bigint; lastInsertRowid: number | bigint } {
+    return this.db.prepare(sql).run(...params)
+  }
+
+  withTransaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN')
+    try {
+      const result = fn()
+      this.db.exec('COMMIT')
+      return result
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK')
+      } catch {
+        // la transacción ya no se puede revertir
+      }
+      throw err
+    }
+  }
+
+  close(): void {
+    this.db.close()
+  }
+
+  private seed(): void {
+    const current = this.get<{ c: number }>('SELECT COUNT(*) AS c FROM categories')
+    const count = current?.c ?? 0
+    if (count === 0) seedDemoData(this)
+  }
+}
+
+export const SCHEMA = `
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id   INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0,
+  is_daily_menu INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS option_groups (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL,
+  min_select  INTEGER NOT NULL DEFAULT 1,
+  max_select  INTEGER NOT NULL DEFAULT 1,
+  is_required INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS option_group_items (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  group_id    INTEGER NOT NULL REFERENCES option_groups(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  price_delta REAL NOT NULL DEFAULT 0,
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL,
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  base_price  REAL NOT NULL DEFAULT 0,
+  description TEXT DEFAULT '',
+  image_path  TEXT DEFAULT '',
+  is_active   INTEGER NOT NULL DEFAULT 1,
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS product_option_groups (
+  product_id     INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  option_group_id INTEGER NOT NULL REFERENCES option_groups(id) ON DELETE CASCADE,
+  sort           INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (product_id, option_group_id)
+);
+
+CREATE TABLE IF NOT EXISTS daily_menu (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id     INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  sell_date      TEXT NOT NULL,
+  price_override REAL,
+  UNIQUE (product_id, sell_date)
+);
+CREATE INDEX IF NOT EXISTS idx_daily_menu_date ON daily_menu (sell_date);
+
+CREATE TABLE IF NOT EXISTS shifts (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  opened_at        TEXT NOT NULL,
+  closed_at        TEXT,
+  cashier_name     TEXT DEFAULT '',
+  opening_cash     REAL NOT NULL DEFAULT 0,
+  closing_declared REAL,
+  status           TEXT NOT NULL DEFAULT 'open'
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_number INTEGER NOT NULL UNIQUE,
+  created_at   TEXT NOT NULL,
+  paid_at      TEXT,
+  status       TEXT NOT NULL DEFAULT 'pendiente',
+  subtotal     REAL NOT NULL DEFAULT 0,
+  iva          REAL NOT NULL DEFAULT 0,
+  total        REAL NOT NULL DEFAULT 0,
+  notes        TEXT DEFAULT '',
+  received     REAL NOT NULL DEFAULT 0,
+  shift_id     INTEGER REFERENCES shifts(id) ON DELETE SET NULL,
+  register_id  INTEGER REFERENCES terminals(id) ON DELETE SET NULL,
+  printed_at   TEXT,
+  print_count  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders (created_at);
+CREATE INDEX IF NOT EXISTS idx_orders_shift ON orders (shift_id);
+CREATE TABLE IF NOT EXISTS order_items (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id     INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id   INTEGER,
+  product_name TEXT NOT NULL,
+  unit_price   REAL NOT NULL,
+  qty          INTEGER NOT NULL DEFAULT 1,
+  subtotal     REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
+
+CREATE TABLE IF NOT EXISTS order_item_options (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_item_id INTEGER NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
+  option_name   TEXT NOT NULL,
+  price_delta   REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  method   TEXT NOT NULL,
+  amount   REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS activity_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  type       TEXT NOT NULL,
+  message    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL,
+  contact    TEXT NOT NULL DEFAULT '',
+  notes      TEXT NOT NULL DEFAULT '',
+  is_active  INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS supplier_payments (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  shift_id    INTEGER NOT NULL REFERENCES shifts(id),
+  method      TEXT NOT NULL,
+  amount      REAL NOT NULL,
+  concept     TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  created_by  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_shift ON supplier_payments (shift_id);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments (supplier_id);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_created ON supplier_payments (created_at);
+
+CREATE TABLE IF NOT EXISTS terminals (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL UNIQUE,
+  is_active  INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL UNIQUE,
+  pin_hash   TEXT NOT NULL,
+  pin_salt   TEXT NOT NULL,
+  role       TEXT NOT NULL DEFAULT 'cajero',
+  is_active  INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+`

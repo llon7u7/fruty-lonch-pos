@@ -1,0 +1,213 @@
+# Modelo de datos — Fruty Lonch POS
+
+Motor: **SQLite** vía `node:sqlite` (integrado en Node/Electron 44). Un solo archivo
+`fruty-pos.db` en `userData` (o `~/.fruty-lonch-pos` en modo standalone). Se activan
+`journal_mode=WAL` y `foreign_keys=ON`.
+
+El esquema vive en `src/main/db/index.ts` (`SCHEMA`). Los datos demo en `src/main/db/seed.ts`
+(solo se siembran si la tabla `categories` está vacía).
+
+## Diagrama de tablas
+
+```
+categories 1──* products 1──* daily_menu (sell_date, price_override)
+                      └──* product_option_groups (n:m con option_groups)
+                                 option_groups 1──* option_group_items (name, price_delta)
+
+shifts 1──* orders 1──* order_items 1──* order_item_options
+                  └──* payments (method: cash|card|transfer|nota)
+
+terminals (cajas) 1──* orders          users (personal, PIN con hash, admin|cajero)
+
+suppliers 1──* supplier_payments *──1 shifts
+
+settings (clave→valor JSON) y activity_log (auditoría)
+```
+
+## 1. settings
+
+Configuración llave→valor (el valor es JSON). Se lee con `getSettings()` en `src/main/settings.ts`.
+
+| key | descripción | default |
+|---|---|---|
+| `brand_name` | nombre del negocio | Fruty Lonch |
+| `legal_name` | razón social, **primera línea del ticket** | Francisco Morales Figueroa |
+| `rfc` | RFC, se imprime debajo de la razón social | MOFF630819L53 |
+| `slogan` | lema | Comida fresca y rápida |
+| `iva_rate` | tasa de IVA (0.16) | 0.16 |
+| `currency` | moneda (ISO) | MXN |
+| `colors` | paleta del logo `{primary,secondary,accent,background,surface,text,textMuted}` | verde/rojo frutal |
+| `menu_hero_image` | imagen/banner del día para /menu | '' |
+| `menu_template` | nombre de plantilla activa | default |
+| `printer` | `{enabled, interface, vendor, widthMM}` | deshabilitado |
+| `nota_amount` | precio fijo del cobro por nota (comedor) | 80 |
+
+## 2. categories
+
+| col | tipo | notas |
+|---|---|---|
+| id | PK | |
+| name | TEXT | Guisados, Tacos, Lonches, Bebidas, Tiendita… |
+| sort | INT | orden de aparición |
+
+## 3. option_groups y option_group_items
+
+Grupos configurables que se anclan a un producto (p. ej. *Tamaño*, *Guarniciones (elige 2)*, *Extras*).
+
+- `min_select` / `max_select`: cuántas opciones debe/puede elegir el cliente.
+- `is_required`: obligatorio o prescindible.
+- Cada `option_group_items` tiene `price_delta` (incremento de precio al elegir esa opción).
+
+## 4. products y product_option_groups
+
+- `products.base_price`: precio sin opciones y sin IVA.
+- `product_option_groups` es la tabla puente **n:m** producto↔grupo de opciones.
+
+## 5. daily_menu
+
+Qué se vende cada día y a qué precio.
+
+| col | notas |
+|---|---|
+| product_id | producto |
+| sell_date | 'YYYY-MM-DD' (fecha local) |
+| price_override | precio del día; `NULL` ⇒ usa `base_price` |
+
+`UNIQUE(product_id, sell_date)` ⇐ un producto solo se da de alta una vez por fecha.
+Índice por `sell_date` (para montar el menú por día).
+
+**Regla de precio vendido**: `price_override ?? base_price` + Σ `price_delta` de opciones.
+
+## 6. shifts (turnos)
+
+| col | notas |
+|---|---|
+| opened_at / closed_at | timestamps ISO |
+| cashier_name | quien abre el turno |
+| opening_cash | efectivo inicial en caja |
+| closing_declared | efectivo declarado al cerrar |
+| status | `open` / `closed` |
+
+Corte de caja = comparar lo esperado (`payments` por `cash/…`) + `opening_cash` contra
+`closing_declared` → variación (diferencia) → ticket impreso (F3/F5).
+
+## 7. orders / payments
+
+| col | notas |
+|---|---|
+| order_number | correlativo del día o global, único |
+| created_at / paid_at | ISO |
+| status | `pendiente` → `completado` (cocina) → `entregado` (caja) / `cancelled` |
+| subtotal / iva / total | IVA = `subtotal * iva_rate` capturado a la hora de cobrar |
+| shift_id | turno al que pertenece |
+| register_id | caja que cobró (terminals). Lo manda el cliente en `x-fruty-terminal` |
+| printed_at / print_count | una sola impresión normal; las reimpresiones se cuentan aparte |
+
+`payments`: un pedido puede tener **varios** pagos (efectivo + tarjeta + transferencia).
+`method` ∈ `cash` | `card` | `transfer` | `nota`.
+
+| completed_at / completed_by | lo marca la cocina en `/completar` (pide PIN) |
+| delivered_at / delivered_by | lo marca la caja en la pestaña **Pedidos** del POS |
+
+**Cajas y personal** (F8a, para la segunda caja):
+
+- `terminals(id, name, is_active, created_at)`: la lista de puntos de venta. Se crea en Ajustes →
+  "Cajas registradas" y cada equipo elige la suya ("Esta caja"). El nombre viaja en la cabecera
+  `x-fruty-terminal`; si no existe en la tabla el pedido se guarda **sin** `register_id` (no se
+  rechaza la venta). Con ventas registradas la caja no se borra, se desactiva.
+- `users(id, name, pin_hash, pin_salt, role, is_active, created_at)`: el PIN **nunca** se guarda
+  en claro (`hashPin()` = scrypt con sal). El primer usuario es `Administrador` con PIN `1234`.
+  `role` ∈ `admin` | `cajero`; solo `admin` puede dar de alta/baja cajas y personal y abrir/cerrar
+  el turno. El POS pide nombre + PIN al abrir (`POST /api/auth/session`) y manda el token Bearer en
+  cada llamada. Las sesiones viven **en memoria**: al reiniciar el servidor hay que entrar de nuevo.
+- Las **sesiones de caja** no viven en la DB: el POS guarda el token y el nombre de la caja en
+  `localStorage` (`fruty.session`, `fruty.terminal`).
+
+**El dinero cuenta mientras el pedido no esté cancelado.** Turno, corte y reportes filtran por
+`status IN ('pendiente','completado','entregado')` (`PAID_STATUSES` en `api.ts`): que la cocina lo
+marque como completado o la caja como entregado nunca lo saca del corte. `cancelled` sí se excluye.
+
+**Los tres estados y quién los mueve** (los pidió el jefe):
+
+```
+pendiente  ──(cocina, /completar con PIN)──▶  completado  ──(caja, pestaña Pedidos del POS)──▶  entregado
+```
+
+- `pendiente`: el pedido se cobró y está esperando en cocina. Aparece en `/pedidos` y `/completar`.
+- `completado`: la cocina ya lo surtió. **Sigue visible en `/pedidos`** (con la etiqueta "Listo") para
+  que la caja vea qué falta entregar; sale de `/completar` porque ahí ya no hay trabajo.
+- `entregado`: la caja se lo dio al cliente. Es el único estado que desaparece de `/pedidos`.
+- Cancelar solo se permite desde `pendiente`.
+
+**Lo permanente no es "pedido"** (lo pidió el jefe): papas, doritos, hielo, bebidas o cualquier cosa
+que **no está en el menú del día** (categorías con `is_daily_menu = 0`, como *Tiendita* u *Otros*)
+se paga y se entrega ahí mismo. Para que no aparezca en las pantallas de cocina, esos pedidos se
+guardan **naciendo `entregado`** (`delivered_at` = hora del cobro, `delivered_by` = `inmediato`).
+En cuanto un platillo del menú se combina con algo permanente, el pedido sí es `pendiente` y pasa
+por cocina como cualquier otro.
+
+La regla está en un solo lugar: `orderNeedsKitchen()` en `api.ts` (categoría con `is_daily_menu = 1`
+y que no sea `Bebidas`). El resumen del pedido trae `kitchen: boolean`, así que las pantallas no
+deciden nada por su cuenta.
+
+En `/pedidos` solo se muestra el **folio, la hora, la etiqueta de estado y las notas** del cliente: el
+jefe pidió quitar el desglose de platillos para que la pantalla no se saturara. El detalle completo
+sigue en el ticket y en la pestaña **Pedidos** del POS.
+
+Los valores viejos se renombran solos al abrir la base (`db/index.ts` → `migrate()`):
+`open`/`paid` → `pendiente` y `completed` → `entregado` (lo que la cocina ya había completado se
+presumía entregado). Es idempotente: si no quedan filas con el valor viejo, no hace nada.
+
+`nota` (personal del comedor / empleados del aeropuerto) es un caso aparte:
+
+- es el **único** pago del pedido, nunca se mezcla con efectivo/tarjeta/transferencia;
+- el monto lo pone el servidor con el ajuste `nota_amount` (lo que llega del cliente se ignora);
+- `subtotal`/`iva`/`total` se derivan del precio fijo (`total = nota_amount`, el IVA sedescuenta
+  del precio si está activo) y `received` = 0 (nada de efectivo ni cambio);
+- **no** entra al efectivo esperado del corte, pero sí aparece en reportes por método;
+- el ticket se imprime solo con encabezado + folio + fecha + pie, sin platillos ni importes;
+- los `order_items` guardan el valor real de lo consumido, así que el reporte por producto
+  muestra lo que comieron aunque se haya cobrado el precio de nota.
+
+## 8. order_items / order_item_options
+
+**Snapshot congelado** de lo vendido (historico inmutable):
+
+- `order_items`: `product_id`, `product_name`, `unit_price` (precio final con opciones),
+  `qty`, `subtotal`.
+- `order_item_options`: cada opción elegida con su `name` y `price_delta` (para el ticket).
+
+Nada se re-consulta del catálogo al imprimir el ticket: el pedido se imprime tal como se cobró.
+
+## 9. suppliers / supplier_payments
+
+Pagos a proveedores (Sabritas, pan, refrescos…): lo que sale de la caja por compras, para que el
+corte cuadre con lo que realmente hay en el cajón.
+
+`suppliers`: `name` (único, sin distinguir mayúsculas), `contact`, `notes`, `is_active`,
+`created_at`. Un proveedor con pagos **no** se borra: se da de baja (`is_active = 0`) para que el
+historial no se rompa.
+
+`supplier_payments`: `supplier_id`, `shift_id` (obligatorio: sin turno abierto no se puede pagar),
+`method` ∈ `cash` | `card` | `transfer`, `amount`, `concept` (opcional), `created_at`, `created_by`.
+
+**Solo lo pagado en efectivo sale de la caja:**
+
+```
+efectivo esperado del turno = opening_cash + ventas en efectivo − pagos a proveedores en efectivo
+```
+
+Tarjeta y transferencia se registran igual (para las cuentas del patrón) pero no mueven el cajón.
+El pago se puede deshacer (`DELETE /api/supplier-payments/:id`) mientras el turno siga abierto;
+después ya no, y queda en `activity_log`.
+
+## 10. activity_log
+
+Auditoría simple: `type` (sistema/venta/turno/proveedor/impresora…) + `message` + timestamp.
+
+## Convenciones
+
+- Fechas: `YYYY-MM-DD` en columnas de calendario; ISO con hora para eventos (`created_at`).
+- Precios: REAL; formatear a 2 decimales en UI (`shared/format.ts`, `fmtMoney`).
+- IDs de `node:sqlite` vienen como `number | bigint` → siempre `Number(...)` al usarlos.
+- Todas las migraciones futuras: agregar sentencias a `SCHEMA` (es idempotente: `IF NOT EXISTS`).
