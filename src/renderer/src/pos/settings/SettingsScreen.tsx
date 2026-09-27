@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/api'
-import { isAdmin, terminal as terminalActual, setTerminal } from '../../shared/session'
+import { cajaDeEsteEquipo, setCajaDeEsteEquipo } from '../../shared/caja'
 import type { Settings } from '../../shared/types'
 
 interface Terminal {
@@ -52,7 +52,7 @@ export default function SettingsScreen(props: {
   const [networkInfo, setNetworkInfo] = useState<{ addresses: string[]; port: number } | null>(null)
   const [cajas, setCajas] = useState<Terminal[]>([])
   const [personas, setPersonas] = useState<Persona[]>([])
-  const [caja, setCaja] = useState(terminalActual())
+  const [caja, setCaja] = useState(() => cajaDeEsteEquipo())
   const [nuevaCaja, setNuevaCaja] = useState('')
   const [nuevaPersona, setNuevaPersona] = useState({ name: '', pin: '', role: 'cajero' })
   const [editando, setEditando] = useState<number | null>(null)
@@ -76,7 +76,7 @@ export default function SettingsScreen(props: {
 
   const elegirCaja = (name: string): void => {
     setCaja(name)
-    setTerminal(name)
+    setCajaDeEsteEquipo(name)
     onCajaChange(name)
   }
 
@@ -439,8 +439,7 @@ export default function SettingsScreen(props: {
             </div>
           </div>
 
-          {isAdmin() && (
-            <>
+          <>
               <div className="border-t border-zinc-100 pt-4">
                 <h2 className="pos-title pos-title--sm">Cajas registradas</h2>
                 <div className="mt-3 space-y-2">
@@ -625,8 +624,7 @@ export default function SettingsScreen(props: {
                   </button>
                 </div>
               </div>
-            </>
-          )}
+          </>
         </div>
 
         <div className="flex flex-wrap gap-3">

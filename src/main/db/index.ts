@@ -63,9 +63,13 @@ export class Db {
     }
     this.exec('CREATE INDEX IF NOT EXISTS idx_orders_register ON orders (register_id)')
     // Cajas: la base es la lista de puntos de venta (caja 1, caja 2...). Cada equipo elige la
-    // suya en Ajustes y la manda en cada llamada para que el pedido quede de quién es.
+    // suya en la pantalla "¿qué caja eres?" y la manda en cada llamada para que el pedido quede
+    // de quién es. Se crean las dos porque el negocio tiene dos; si sobran, se pueden dar de
+    // baja en Ajustes sin que afecte a los pedidos ya guardados.
     if (this.get<{ n: number }>('SELECT COUNT(*) AS n FROM terminals')?.n === 0) {
-      this.run('INSERT INTO terminals (name, created_at) VALUES (?, ?)', 'Caja 1', new Date().toISOString())
+      for (const nombre of ['Caja 1', 'Caja 2']) {
+        this.run('INSERT INTO terminals (name, created_at) VALUES (?, ?)', nombre, new Date().toISOString())
+      }
     }
     // Usuario inicial: el dueño/encargado. El PIN se cambia desde Ajustes.
     if (this.get<{ n: number }>('SELECT COUNT(*) AS n FROM users')?.n === 0) {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../../shared/api'
+import { cajaDeEsteEquipo } from '../../shared/caja'
 import { fmtMoney } from '../../shared/format'
 import Modal from '../components/Modal'
 
@@ -27,7 +28,7 @@ interface CashCut {
 export default function ShiftScreen({ onNotice }: { onNotice: (message: string) => void }): React.JSX.Element {
   const [openShift, setOpenShift] = useState<Shift | null>(null)
   const [history, setHistory] = useState<Shift[]>([])
-  const [cashier, setCashier] = useState('')
+  const [cashier, setCashier] = useState(() => cajaDeEsteEquipo())
   const [openingCash, setOpeningCash] = useState('0')
   const [declaredCash, setDeclaredCash] = useState('')
   const [cut, setCut] = useState<CashCut | null>(null)
@@ -55,7 +56,7 @@ export default function ShiftScreen({ onNotice }: { onNotice: (message: string) 
     setBusy(true)
     try {
       await apiPost('/api/shifts/open', { cashier_name: cashier, opening_cash: Number(openingCash) })
-      setCashier('')
+      setCashier(cajaDeEsteEquipo())
       setOpeningCash('0')
       onNotice('Turno abierto')
       await load()
@@ -98,7 +99,7 @@ export default function ShiftScreen({ onNotice }: { onNotice: (message: string) 
           <section className="pos-card has-tag" data-tone="0">
             <span className="pos-tag">Abrir turno</span>
             <div className="grid gap-4 md:grid-cols-3">
-              <label className="text-sm font-semibold text-zinc-700">Nombre del cajero<input value={cashier} onChange={(e) => setCashier(e.target.value)} className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 font-normal" placeholder="Ej. Ana" /></label>
+              <label className="text-sm font-semibold text-zinc-700">Quién abre el turno<input value={cashier} onChange={(e) => setCashier(e.target.value)} className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 font-normal" placeholder={cajaDeEsteEquipo() || 'Ej. Ana'} /></label>
               <label className="text-sm font-semibold text-zinc-700">Efectivo inicial<input type="number" min="0" step="0.01" value={openingCash} onChange={(e) => setOpeningCash(e.target.value)} className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 font-normal" /></label>
               <button type="button" onClick={() => void open()} disabled={busy || !cashier.trim()} className="self-end rounded-lg bg-emerald-800 px-4 py-2 font-bold text-white hover:bg-emerald-700 disabled:opacity-40">Abrir turno</button>
             </div>
@@ -113,7 +114,7 @@ export default function ShiftScreen({ onNotice }: { onNotice: (message: string) 
             {cut && <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-7"><Metric label="Efectivo inicial" value={openShift.opening_cash} tone={0} /><Metric label="Efectivo en ventas" value={cut.cashSales} tone={1} /><Metric label="Pagos a proveedores" value={cut.cashOut} tone={2} /><Metric label="Efectivo esperado" value={cut.expectedCash} tone={0} /><Metric label="Tarjeta" value={cut.byMethod.find((p) => p.method === 'card')?.total ?? 0} tone={1} /><Metric label="Transferencia" value={cut.byMethod.find((p) => p.method === 'transfer')?.total ?? 0} tone={0} /><Metric label="Nota (comedor)" value={cut.byMethod.find((p) => p.method === 'nota')?.total ?? 0} tone={2} /></div>}
           </section>
         )}
-        <section className="pos-card has-tag" data-tone="2"><span className="pos-tag">Historial de turnos</span><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-xs uppercase text-zinc-500"><tr><th className="pb-2">Cajero</th><th className="pb-2">Apertura</th><th className="pb-2">Cierre</th><th className="pb-2 text-right">Declarado</th></tr></thead><tbody>{history.map((shift) => <tr key={shift.id} className="border-b border-zinc-100"><td className="py-3 font-semibold">{shift.cashier_name}</td><td>{new Date(shift.opened_at).toLocaleString('es-MX')}</td><td>{shift.closed_at ? new Date(shift.closed_at).toLocaleString('es-MX') : 'Abierto'}</td><td className="text-right">{shift.closing_declared === null ? '—' : fmtMoney(shift.closing_declared)}</td></tr>)}</tbody></table></div></section>
+        <section className="pos-card has-tag" data-tone="2"><span className="pos-tag">Historial de turnos</span><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-xs uppercase text-zinc-500"><tr><th className="pb-2">Abrió</th><th className="pb-2">Apertura</th><th className="pb-2">Cierre</th><th className="pb-2 text-right">Declarado</th></tr></thead><tbody>{history.map((shift) => <tr key={shift.id} className="border-b border-zinc-100"><td className="py-3 font-semibold">{shift.cashier_name}</td><td>{new Date(shift.opened_at).toLocaleString('es-MX')}</td><td>{shift.closed_at ? new Date(shift.closed_at).toLocaleString('es-MX') : 'Abierto'}</td><td className="text-right">{shift.closing_declared === null ? '—' : fmtMoney(shift.closing_declared)}</td></tr>)}</tbody></table></div></section>
       </div>
       {closeModal && <Modal title="Cerrar turno" onClose={() => setCloseModal(false)} tone="red"><p className="text-sm text-zinc-600">Efectivo inicial: <strong>{fmtMoney(openShift?.opening_cash ?? 0)}</strong> · en ventas: <strong>{fmtMoney(cut?.cashSales ?? 0)}</strong> · a proveedores: <strong>-{fmtMoney(cut?.cashOut ?? 0)}</strong></p><p className="mt-1 text-sm text-zinc-600">Efectivo esperado: <strong>{fmtMoney(cut?.expectedCash ?? 0)}</strong></p><label className="mt-4 block text-sm font-semibold text-zinc-700">Efectivo contado<input autoFocus type="number" min="0" step="0.01" value={declaredCash} onChange={(e) => setDeclaredCash(e.target.value)} className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2" /></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setCloseModal(false)} className="rounded-lg px-4 py-2 text-sm text-zinc-600">Cancelar</button><button type="button" onClick={() => void close()} disabled={busy || declaredCash === ''} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">Cerrar turno</button></div></Modal>}
     </div>

@@ -96,20 +96,44 @@ verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run
   `shared/connection.ts` (alimentado por el `/api/health` cada 5 s de `POSApp`) deshabilita el
   botón de cobrar y avisa; al volver el servidor se rehabilita solo.
   OJO: el `FRUTY_DATA_DIR` solo mueve la base del **servidor**; el `localStorage` de la app
-  (sesión y caja) vive en el userData de Electron.
+  (caja elegida) vive en el userData de Electron, igual que `caja.json`.
+  OJO también: el userData se llama `fruty-lonch-pos` **solo si se arranca con el package.json**
+  (`electron .`, `npm run dev`, o la app instalada). Lanzando el binario con un archivo suelto
+  (`electron out/main/index.js`) Electron no lee el `name` y usa `.../.config/Electron` — las
+  pruebas de integración deben lanzarse como `electron .`.
 - **Impresora**: es del **servidor** (Caja 1). En modo cliente el ticket de la Caja 2 se imprime
   en la impresora configurada en la Caja 1; si se quiere una por caja falta el enrutado por
   impresora (ver `docs/TODO.md`, F7/F8).
 - **Cajas y personas (F8a)**: cada equipo manda su nombre de caja en la cabecera
   `x-fruty-terminal` (`registerOf()` en `api.ts` la resuelve contra la tabla `terminals`; si el
-  nombre no existe, el pedido se guarda sin cajón en vez de rechazar la venta). El renderer lo
-  manda siempre desde `localStorage` (`fruty.terminal`, se elige en Ajustes → "Esta caja"; si hay
-  una sola caja activa se autoelige). El POS exige sesión: `POST /api/auth/session` (nombre + PIN)
-  devuelve un token Bearer que `shared/api.ts` agrega a cada llamada; `shared/session.ts` lo
-  guarda en `localStorage` y `isAdmin()` controla las altas/bajas de cajas y personal (403). El PIN
-  se guarda con `hashPin()` (scrypt + sal) y el inicial es **Administrador / 1234**;
-  `npm run reset-pin [PIN]` lo rescata. Las sesiones viven en memoria: reiniciar el servidor
-  cierra las sesiones y el POS vuelve a pedir el PIN.
+  nombre no existe, el pedido se guarda sin cajón en vez de rechazar la venta). El nombre viene
+  del preload (`--fruty-caja`, leída de `caja.json`) y en el navegador cae a
+  `localStorage['fruty.caja']`; `shared/caja.ts` es el único lugar que lo resuelve. Si la caja no
+  está dada de alta, `POSApp` la registra sola (la API no exige administrador).
+- **Sin login ni PIN (decisión del cliente)**: no hay pantalla de inicio de sesión, ni PIN para
+  cobrar, abrir/cerrar turno ni imprimir. Tampoco hay "usuarios administradores": cualquiera con
+  la app abierta puede modificar cajas, personal, precios, menú y turnos. Eso es lo que pidió el
+  dueño; si algún día se quiere recuperar el control, las tablas `users`/`sessions` y
+  `hashPin()` siguen ahí, pero **las rutas ya no las protegen** (se quitó `requireAdmin()` de
+  `api.ts`): habría que volver a poner el guard y la pantalla de login.
+- **Primera vez: "¿qué caja eres?" (F8b)**: antes de levantar el servidor, `index.ts` revisa
+  `caja.json` en el `userData` de Electron. Si no existe, muestra una ventana local
+  (`data:` URL, sin servidor, generada en `first-run.ts`) con las dos opciones:
+  - **Soy la Caja 1** → borra `fruty-server.json`, escribe `caja.json`, y en el mismo proceso
+    sigue con `iniciar()` (levanta el servidor y abre el POS).
+  - **Soy la Caja 2** → normaliza y guarda la dirección, escribe `caja.json` y hace
+    `app.relaunch()` para que el arranque normal entre en modo cliente.
+  La respuesta IPC sale **antes** de cerrar la ventana (250 ms) y el cambio de caja va protegido
+  con la bandera `cambiandoDeCaja`: si no, el `window-all-closed` de la pantalla inicial mataba
+  la app a media ejecución. Cualquier error al arrancar sale en una ventana con el mensaje
+  (`mostrarFatal`) en vez de morirse en silencio.
+  Si ya hay `fruty-server.json` (la laptop a la que se le puso el archivo a mano), la Caja 2 viene
+  preseleccionada con esa dirección. El archivo se lee tolerando el **BOM** que mete Windows
+  PowerShell 5.1 con `Set-Content -Encoding UTF8`: sin eso la app se quedaba en modo servidor
+  con otra base de datos, sin avisar.
+- **Corte compartido**: las dos cajas usan **un solo turno, fondo de efectivo y corte**
+  (`GET /api/reports/cash-cut` agrupa por `shift_id`, no por caja). `orders.register_id` sigue
+  existiendo para saber quién cobró qué, pero no seedes el corte por caja (F8c queda descartada).
 - **Impresión de tickets**: si la impresora falla, el pedido queda con `printed_at = null` y en
   Pedidos sale el botón **"Ticket sin imprimir · imprimir"** (un POST normal, no una
   reimpresión) para reintentarlo; solo cuando sale bien se marca como impreso.

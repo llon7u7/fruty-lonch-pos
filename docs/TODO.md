@@ -163,7 +163,11 @@ Decisiones ya tomadas por el cliente:
 - El **servidor y la base de datos viven en la Caja 1** (la PC de hoy). La Caja 2 entra como
   cliente: solo HTTP/WS contra `http://<ip-caja1>:4780`. Si la Caja 1 se apaga, la Caja 2 no
   puede cobrar (se avisa "sin servidor" y se bloquea la venta; **no** hay ventas offline).
-- **Un solo turno con dos cajones** y un corte único.
+- **Un solo turno y un solo fondo de efectivo** para las dos cajas, con un corte único. F8c
+  (un turno con dos cajones) queda **descartada**.
+- **Sin login ni PIN**: el dueño decidió que cualquiera con la app abierta cobra y puede
+  modificar cajas, personal, precios, menú y turnos. Las tablas `users`/`sessions` y `hashPin()`
+  siguen en el esquema, pero las rutas ya no las protegen.
 - **Impresoras:** el cliente todavía no sabe cuáles habrá. El modelo ya pide la caja en cada
   llamada (`x-fruty-terminal`) y la imprime en el ticket, así que enrutar a una impresora por
   caja es solo configuración cuando se decida.
@@ -172,9 +176,10 @@ Decisiones ya tomadas por el cliente:
 
 - [x] Tabla `terminals` (cajas) + `orders.register_id`; la caja viaja en la cabecera
       `x-fruty-terminal` y se imprime en el ticket.
-- [x] `users` con PIN (hash scrypt + sal) y roles `admin`/`cajero`; pantalla de acceso en el POS,
-      botón de "cambiar de persona" en la cabecera. Usuario inicial **Administrador / 1234**
-      (cambiar el PIN en Ajustes). Rescate: `npm run reset-pin [PIN]`.
+- [x] `users` con PIN (hash scrypt + sal) y roles `admin`/`cajero` — **deprecado**: el cliente
+      pidió quitar el acceso, así que no hay pantalla de login ni PIN para cobrar, turnos ni
+      impresión, y `requireAdmin()` ya no protege las rutas. `npm run reset-pin` sigue ahí por si
+      algún día se quiere recuperar el control.
 - [x] Folio `MAX+1` **dentro** de la transacción + `PRAGMA busy_timeout = 5000` (verificado con
       30 ventas simultáneas entre dos cajas: folios únicos y sin huecos).
 - [x] Impresión idempotente: `printed_at`/`print_count`, 409 si el ticket ya salió, y
@@ -193,20 +198,27 @@ Decisiones ya tomadas por el cliente:
       la Caja 1 con su caja) y reintento del ticket fallido
 - [x] Con la app abierta y el servidor caído: el botón de cobrar se deshabilita solo y avisa; al
       volver el servidor se rehabilita sin reiniciar nada (`shared/connection.ts`)
-- [x] Probado de punta a punta con la app cliente contra un servidor remoto: login, cabecera con
-      nombre y caja, Ajustes avisando de la dependencia, venta con el servidor arriba, bloqueo al
+- [x] Probado de punta a punta con la app cliente contra un servidor remoto: cabecera con el
+      nombre de caja, Ajustes avisando de la dependencia, venta con el servidor arriba, bloqueo al
       apagarlo y reconexión automática al volverlo
+
+- [x] Pantalla de primera vez "¿qué caja eres?" (`src/main/first-run.ts`): la app no levanta
+      servidor hasta saber qué es. **Caja 1** → guarda `caja.json` y sigue en el mismo proceso;
+      **Caja 2** → guarda la dirección de la Caja 1 y se reinicia sola como cliente. Si el equipo
+      ya traía `fruty-server.json` a mano, la Caja 2 viene preseleccionada con esa dirección.
+      Probado con 21 comprobaciones automatizadas (5 fases, incluido el reinicio propio y lectura con BOM)
+- [x] La identidad de la caja ya no se elige en Ajustes: viene de `caja.json` por el preload y la
+      registra sola si el servidor no la conoce
 
 **Lo que falta para ponerlo en la Caja 2 de verdad**: instalador de Windows (F6) y probarlo en la
 computadora de la otra caja con la IP fija de la Caja 1. La impresora es la de la Caja 1: si
 habrá una por caja, hay que decidir el reparto.
 
-### F8c — Un turno, dos cajones
+### F8c — Un turno, dos cajones — **descartada**
 
-- [ ] `shift_drawers` con apertura por caja, esperado, declarado y diferencia
-- [ ] El POS de cada caja abre/cierra **su** cajón; la caja 1 (o quien sea admin) hace el corte
-- [ ] Ticket de corte consolidado con el detalle por caja
-- [ ] Reportes y `/api/reports/summary` desglosados por caja
+El cliente pidió un solo turno, un solo fondo de efectivo y un corte único para las dos cajas
+(`GET /api/reports/cash-cut` ya agrupa por `shift_id`). No hay cajones por caja. Si algún día se
+necesita, el desglose por caja sale de `orders.register_id`, que ya se guarda.
 
 ## Ideas fuera de alcance (si se pidieran después)
 

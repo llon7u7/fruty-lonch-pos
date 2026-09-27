@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-import { apiGet } from '../shared/api'
+import { apiGet, apiPost } from '../shared/api'
+import { cajaDeEsteEquipo, setCajaDeEsteEquipo } from '../shared/caja'
 import { fmtDate, fmtTime, todayISO } from '../shared/format'
 import { setOnline } from '../shared/connection'
-import { checkSession, currentUser, isAdmin, logout, terminal, setTerminal } from '../shared/session'
 import type { Health } from '../shared/types'
 import CatalogScreen from './catalog/CatalogScreen'
-import LoginScreen from './LoginScreen'
 import MenuCustomizer from './customizer/MenuCustomizer'
 import MenuScreen from './menu/MenuScreen'
 import OrdersScreen from './orders/OrdersScreen'
@@ -24,22 +23,34 @@ export default function POSApp(): React.JSX.Element {
   const [active, setActive] = useState('Venta')
   const [notice, setNotice] = useState('')
   const [now, setNow] = useState(new Date())
-  const [listo, setListo] = useState(false)
+  const [caja, setCaja] = useState(() => cajaDeEsteEquipo())
 
+  // La caja de este equipo se resuelve sola: se toma la que eligió la pantalla "¿qué caja eres?" y, si
+  // el servidor todavía no la conoce (base nueva, o alguien la borró), se registra sola. Sin esto
+  // las ventas se guardarían sin nombre de caja y el corte no podría separar nada.
   useEffect(() => {
-    checkSession()
+    const propia = cajaDeEsteEquipo()
+    if (propia === '') return
+    apiGet<Array<{ id: number; name: string }>>('/api/terminals')
+      .then(async (lista) => {
+        if (lista.some((t) => t.name === propia)) return
+        await apiPost('/api/terminals', { name: propia })
+        setNotice(`Se registró la ${propia} en este sistema`)
+      })
       .catch(() => undefined)
-      .finally(() => setListo(true))
   }, [])
 
-  // Si este equipo todavía no tiene caja asignada y hay una sola, se toma automáticamente:
-  // en la instalación de una sola caja nadie tiene que configurar nada.
+  // En el navegador no hay caja que venga de la app: si el servidor solo tiene una activa, se toma
+  // sola, para que en una instalación de una sola caja nadie tenga que configurar nada.
   useEffect(() => {
-    if (terminal() !== '') return
+    if (cajaDeEsteEquipo() !== '') return
     apiGet<Array<{ id: number; name: string; is_active: boolean }>>('/api/terminals')
       .then((lista) => {
         const activas = lista.filter((t) => t.is_active)
-        if (activas.length === 1) setTerminal(activas[0].name)
+        if (activas.length === 1) {
+          setCajaDeEsteEquipo(activas[0].name)
+          setCaja(activas[0].name)
+        }
       })
       .catch(() => undefined)
   }, [])
@@ -72,10 +83,6 @@ export default function POSApp(): React.JSX.Element {
     setNotice('')
   }
 
-  if (listo && !currentUser()) return <LoginScreen onNotice={setNotice} />
-
-  const usuario = currentUser()
-
   return (
     <div className="pos-app flex h-full flex-col">
       <header className="pos-header">
@@ -94,19 +101,8 @@ export default function POSApp(): React.JSX.Element {
 
         <div className="flex items-center gap-3">
           <div className="pos-caja" title="Caja de este equipo (se cambia en Ajustes)">
-            {terminal() || 'Sin caja'}
+            {caja || 'Sin caja'}
           </div>
-          {usuario && (
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="pos-usuario"
-              title="Cambiar de persona"
-            >
-              {usuario.name}
-              {isAdmin() ? ' · admin' : ''}
-            </button>
-          )}
           <div className={`pos-status${connected ? '' : ' is-off'}`}>
             <i />
             {connected ? 'Servidor conectado' : 'Sin servidor'}
@@ -149,7 +145,7 @@ export default function POSApp(): React.JSX.Element {
           <SettingsScreen
             onNotice={setNotice}
             onOpenCustomizer={() => setActive('Personalizar menú')}
-            onCajaChange={setTerminal}
+            onCajaChange={setCaja}
           />
         )}
         {active === 'Personalizar menú' && <MenuCustomizer onNotice={setNotice} />}

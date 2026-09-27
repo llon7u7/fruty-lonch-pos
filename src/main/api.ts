@@ -523,11 +523,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     }
     return { userId: session.userId, name: session.name, role: session.role }
   }
-  const requireAdmin = (req: Request): string | null => {
-    const session = sessionInfoFor(req)
-    if (!session) return 'Inicia sesión para continuar'
-    return session.role === 'admin' ? null : 'Necesitas permisos de administrador'
-  }
   const sessionFor = (req: Request): boolean => {
     const header = req.headers.authorization ?? ''
     const token = header.startsWith('Bearer ') ? header.slice(7) : ''
@@ -1196,11 +1191,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.post('/terminals', (req, res) => {
-    const denegado = requireAdmin(req)
-    if (denegado) {
-      fail(res, 403, denegado)
-      return
-    }
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
     if (name === '') {
       fail(res, 400, 'Escribe el nombre de la caja')
@@ -1215,11 +1205,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.put('/terminals/:id', (req, res) => {
-    const denegado = requireAdmin(req)
-    if (denegado) {
-      fail(res, 403, denegado)
-      return
-    }
     const id = asInt(req.params.id)
     const terminal = id === null ? null : db.get<{ id: number; name: string }>('SELECT id, name FROM terminals WHERE id = ?', id)
     if (!terminal) {
@@ -1243,11 +1228,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.delete('/terminals/:id', (req, res) => {
-    const denegado = requireAdmin(req)
-    if (denegado) {
-      fail(res, 403, denegado)
-      return
-    }
     const id = asInt(req.params.id)
     const terminal = id === null ? null : db.get<{ id: number; name: string }>('SELECT id, name FROM terminals WHERE id = ?', id)
     if (!terminal) {
@@ -1270,11 +1250,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.post('/users', (req, res) => {
-    const denegado = requireAdmin(req)
-    if (denegado) {
-      fail(res, 403, denegado)
-      return
-    }
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
     const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : ''
     if (name === '') {
@@ -1303,11 +1278,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.put('/users/:id', (req, res) => {
-    const denegado = requireAdmin(req)
-    if (denegado) {
-      fail(res, 403, denegado)
-      return
-    }
     const id = asInt(req.params.id)
     const user = id === null ? null : db.get<{ id: number; name: string; role: string }>('SELECT id, name, role FROM users WHERE id = ?', id)
     if (!user) {
@@ -1343,11 +1313,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.delete('/users/:id', (req, res) => {
-    const denegado = requireAdmin(req)
-    if (denegado) {
-      fail(res, 403, denegado)
-      return
-    }
     const id = asInt(req.params.id)
     const user = id === null ? null : db.get<{ id: number; name: string; role: string }>('SELECT id, name, role FROM users WHERE id = ?', id)
     if (!user) {
@@ -1436,11 +1401,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.post('/shifts/open', (req, res) => {
-    const denegado = requireAdmin(req)
-    if (denegado) {
-      fail(res, 403, denegado)
-      return
-    }
     const body = req.body as { cashier_name?: unknown; opening_cash?: unknown }
     const cashierName = typeof body?.cashier_name === 'string' ? body.cashier_name.trim() : ''
     const openingCash = asNumOrNull(body?.opening_cash)
@@ -1469,11 +1429,6 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.post('/shifts/:id/close', (req, res) => {
-    const denegado = requireAdmin(req)
-    if (denegado) {
-      fail(res, 403, denegado)
-      return
-    }
     const id = asInt(req.params.id)
     const declared = asNumOrNull((req.body as { closing_declared?: unknown })?.closing_declared)
     if (id === null) {

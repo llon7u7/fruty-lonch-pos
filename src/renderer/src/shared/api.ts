@@ -1,4 +1,4 @@
-import { terminal, token } from './session'
+import { cajaDeEsteEquipo } from './caja'
 
 interface ApiOk<T> {
   ok: true
@@ -30,10 +30,8 @@ async function parse<T>(res: Response, path: string): Promise<T> {
 
 function headers(extra?: Record<string, string>): Record<string, string> {
   const h: Record<string, string> = { ...extra }
-  const t = token()
-  if (t) h.Authorization = `Bearer ${t}`
   // de qué caja viene la llamada: el pedido y el corte quedan atribuidos a este equipo
-  const caja = terminal()
+  const caja = cajaDeEsteEquipo()
   if (caja) h['x-fruty-terminal'] = caja
   return h
 }
