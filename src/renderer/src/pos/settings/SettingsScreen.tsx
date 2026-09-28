@@ -45,6 +45,7 @@ export default function SettingsScreen(props: {
   const [networkInfo, setNetworkInfo] = useState<{ addresses: string[]; port: number } | null>(null)
   const [cajas, setCajas] = useState<Terminal[]>([])
   const [caja, setCaja] = useState(() => cajaDeEsteEquipo())
+  const cajaDecidida = window.fruty?.caja ?? ''
   const [nuevaCaja, setNuevaCaja] = useState('')
 
   const cargarCajas = async (): Promise<void> => {
@@ -395,24 +396,40 @@ export default function SettingsScreen(props: {
 
           <div>
             <h2 className="pos-title pos-title--sm">Esta caja</h2>
-            <p className="mt-1 text-sm text-zinc-500">
-              Elige de qué caja es este equipo. Cada venta y cada ticket quedan marcados con su
-              nombre, y el corte separa el dinero de una caja y del otro.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {cajas.filter((c) => c.is_active).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => elegirCaja(c.name)}
-                  className={`rounded-xl px-4 py-2.5 text-sm font-bold ${
-                    caja === c.name ? 'bg-emerald-800 text-white' : 'border border-zinc-300 text-zinc-700 hover:border-emerald-600'
-                  }`}
-                >
-                  {c.name}
-                </button>
-              ))}
-            </div>
+            {cajaDecidida !== '' ? (
+              <>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Este equipo es la <span className="font-bold text-zinc-800">{cajaDecidida}</span>.
+                  Se decidió cuando se instaló y sale en cada venta y cada ticket. El corte es uno
+                  solo para todas las cajas, así que aquí no se separa nada.
+                </p>
+                <p className="mt-1 text-sm text-zinc-500">
+                  No se cambia desde aquí. Si hay que cambiarlo, se borra el archivo <code>caja.json</code> de la
+                  app y se abre de nuevo: vuelve a preguntar si esta computadora es la Caja 1 o la Caja 2.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Elige de qué caja es este equipo. Cada venta y cada ticket quedan marcados con su
+                  nombre.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {cajas.filter((c) => c.is_active).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => elegirCaja(c.name)}
+                      className={`rounded-xl px-4 py-2.5 text-sm font-bold ${
+                        caja === c.name ? 'bg-emerald-800 text-white' : 'border border-zinc-300 text-zinc-700 hover:border-emerald-600'
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
           <>
