@@ -1,4 +1,4 @@
-import { scryptSync } from 'node:crypto'
+import { randomBytes, scryptSync } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -87,6 +87,34 @@ export class Db {
               LEFT JOIN categories c ON c.id = p.category_id
              WHERE c.is_daily_menu = 1 AND lower(c.name) <> 'bebidas'
           )`
+    )
+    this.migrateCompletePin()
+    // Llaves de una versión vieja que nadie leía y que además se filtering en /api/settings.
+    this.run("DELETE FROM settings WHERE key IN ('operator_pin', 'tunnel')")
+  }
+
+  /**
+   * El PIN de completado se guardaba en claro (y se devolvía en /api/settings). Se pasa a hash;
+   * si ya había uno puesto se convierte aquí para que no vuelva a quedar en claro en la base.
+   */
+  private migrateCompletePin(): void {
+    if (this.get("SELECT value FROM settings WHERE key = 'orders_complete_pin_hash'")) return
+    const row = this.get<{ value: string }>("SELECT value FROM settings WHERE key = 'orders_complete_pin'")
+    if (!row) return
+    let pin = ''
+    try {
+      const parsed: unknown = JSON.parse(row.value)
+      pin = typeof parsed === 'string' ? parsed : ''
+    } catch {
+      pin = row.value
+    }
+    this.run("DELETE FROM settings WHERE key = 'orders_complete_pin'")
+    if (pin === '') return
+    const salt = randomBytes(16).toString('hex')
+    this.run(
+      'INSERT INTO settings (key, value) VALUES (?, ?)',
+      'orders_complete_pin_hash',
+      `${salt}:${hashPin(pin, salt)}`
     )
   }
 

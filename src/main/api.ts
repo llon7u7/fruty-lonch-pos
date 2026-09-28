@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Db, type SqlValue } from './db'
-import { getSettings, setSetting, type AppSettings } from './settings'
+import { completePinMatches, getSettings, setCompletePin, setSetting, type AppSettings } from './settings'
 import { PrinterService, buildTicket, type ReceiptItem, type TicketPayment } from './printer'
 import { readMenuTheme, writeMenuTheme, type MenuTheme } from './themes'
 import type { WsHub } from './hub'
@@ -544,6 +544,10 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       return
     }
     for (const [key, value] of Object.entries(body)) {
+      if (key === 'orders_complete_pin') {
+        setCompletePin(db, value)
+        continue
+      }
       if (value !== undefined) setSetting(db, key, value)
     }
     const updated = getSettings(db)
@@ -1227,12 +1231,11 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
 
   router.post('/auth/login', (req, res) => {
     const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : ''
-    const expected = getSettings(db).orders_complete_pin
-    if (!expected) {
+    if (!getSettings(db).orders_complete_pin_set) {
       fail(res, 400, 'El PIN de completado aún no está configurado en Ajustes')
       return
     }
-    if (pin === '' || pin !== expected) {
+    if (pin === '' || !completePinMatches(db, pin)) {
       fail(res, 401, 'PIN incorrecto')
       return
     }

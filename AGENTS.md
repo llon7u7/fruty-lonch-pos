@@ -116,9 +116,14 @@ verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run
   dueño. Se quitó `requireAdmin()` de `api.ts` y también las rutas de personal
   (`GET/POST/PUT/DELETE /api/users`) y el login del POS (`POST/GET /api/auth/session`): la tabla
   `users` y `hashPin()` siguen en el esquema, pero **nadie las lee**. Lo que sí sigue vivo es el
-  **PIN de completado** (setting `orders_complete_pin`): `POST /api/auth/login` lo pide y su token
-  es lo único que acepta `POST /api/orders/:id/complete`, para que en la red local cualquiera no
-  marque pedidos como surtidos.
+  **PIN de completado**: `POST /api/auth/login` lo pide y su token es lo único que acepta
+  `POST /api/orders/:id/complete`, para que en la red local cualquiera no marque pedidos como
+  surtidos. Se guarda **con hash** en el setting `orders_complete_pin_hash` (`sal:hashPin(pin)`),
+  nunca en claro, y `getSettings()` **nunca lo devuelve**: solo un booleano
+  `orders_complete_pin_set`. Antes vivía en claro en `orders_complete_pin` y se filtraba entero
+  por `GET /api/settings`; `migrateCompletePin()` (`db/index.ts`) lo convierte al abrir la base (y
+  borra las llaves muertas `operator_pin` y `tunnel`). `PUT /api/settings` trata ese campo aparte
+  (`setCompletePin`): cadena vacía = no tocar, `null` = quitar, texto = cambiar.
 - **Primera vez: "¿qué caja eres?" (F8b)**: antes de levantar el servidor, `index.ts` revisa
   `caja.json` en el `userData` de Electron. Si no existe, muestra una ventana local
   (`data:` URL, sin servidor, generada en `first-run.ts`) con las dos opciones:
@@ -246,7 +251,23 @@ entre ambas. Las fotos son archivos locales (no internet): se suben desde Catál
 (pestaña Platillos → editar) y se sirven vía `/files`. En dev, Vite proxea `/files` a
 `:4780`. Es una decisión pendiente del cliente conservar ambos modos o solo uno.
 
-**Red local / internet**: habrá internet, pero **solo para los equipos del negocio**
+**Menú para los clientes (puerto aparte)**: el dueño cambió de opinión y ahora sí quiere el menú
+publicado en internet (gratis, sin pagar hosting). Para no abrir el POS, `buildPublicApp()`
+(`server.ts`) levanta un **segundo listener** (settings `public_menu_enabled` y
+`public_menu_port`, default **4781**, apagado por defecto) que solo sirve `GET /menu`, `/assets/*`,
+`/files/*` y los GET que el menú necesita (`/api/theme`, `/api/daily-menu`, `/api/settings`, más
+`/api/health` e `/api/info`). Cualquier otra ruta es 404 y cualquier método que no sea GET/HEAD es
+405. **A propósito no se le conecta el `WsHub`**: en ese puerto no hay WebSocket, así que nadie ve
+pedidos en vivo. Ojo: ahí **no** se sirve la carpeta del renderer con `express.static` (eso dejaría
+el `index.html` del POS también en `/`), solo `/assets` y `/menu`. `RunningServer` ahora trae
+`publicPort`/`publicServer`; el interruptor se aplica al reiniciar la app (lo avisa el cartel de
+Ajustes). Si el router o el túnel apunta al 4781 y no al 4780, lo que queda publicado es el menú y
+nada más. Ojo también: `/api/settings` es de solo lectura pero **trae la configuración de la
+impresora**; si eso molesta, se filtra por ruta en `buildPublicApp` (no se hizo porque el menú usa
+los colores de ahí).
+
+**Red local / internet**: el POS (4780) y las pantallas de cocina se quedan **en la red local,
+sin exponer a internet**. El menú que ven los clientes sale por el 4781 (ver arriba).
 (pantallas del menú y el sistema POS). A los clientes NO se les da WiFi ni QR (decisión
 del dueño, para que no vayan "por el internet"). El menú lo sirve la PC de caja por la
 red local (`/menu`), así que funciona incluso si el internet se cae; las pantallas del

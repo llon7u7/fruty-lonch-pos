@@ -38,6 +38,9 @@ export default function SettingsScreen(props: {
   const [draft, setDraft] = useState<PrinterDraft>(DEFAULT_PRINTER)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [completePin, setCompletePin] = useState('')
+  const [completePinPuesto, setCompletePinPuesto] = useState(false)
+  const [menuPublico, setMenuPublico] = useState(false)
+  const [puertoMenu, setPuertoMenu] = useState('4781')
   const [notaAmount, setNotaAmount] = useState('80')
   const [legalName, setLegalName] = useState('')
   const [rfc, setRfc] = useState('')
@@ -75,7 +78,11 @@ export default function SettingsScreen(props: {
         if (!cancelled) {
           setDraft({ ...DEFAULT_PRINTER, ...s.printer })
           setSoundEnabled(s.orders_sound_enabled)
-          setCompletePin(s.orders_complete_pin)
+          setCompletePin('')
+          setCompletePinPuesto(Boolean(s.orders_complete_pin_set))
+          setMenuPublico(Boolean(s.public_menu_enabled))
+          setPuertoMenu(String(s.public_menu_port ?? 4781))
+          void loadIp()
           setNotaAmount(String(s.nota_amount ?? 80))
           setLegalName(s.legal_name ?? '')
           setRfc(s.rfc ?? '')
@@ -102,12 +109,14 @@ export default function SettingsScreen(props: {
       await apiPut<Settings>('/api/settings', {
         printer: draft,
         orders_sound_enabled: soundEnabled,
-        orders_complete_pin: completePin,
+        orders_complete_pin: completePin === '' ? undefined : completePin,
+        public_menu_enabled: menuPublico,
+        public_menu_port: Number(puertoMenu) > 0 ? Number(puertoMenu) : 4781,
         legal_name: legalName.trim(),
         rfc: rfc.trim().toUpperCase(),
         nota_amount: Number(notaAmount) > 0 ? Number(notaAmount) : 0
       })
-      onNotice('Ajustes guardados')
+      onNotice(menuPublico ? 'Ajustes guardados. El puerto del menu se enciende al reiniciar la app' : 'Ajustes guardados')
     } catch (err) {
       onNotice(err instanceof Error ? err.message : 'No se pudo guardar la configuración')
     } finally {
@@ -171,6 +180,48 @@ export default function SettingsScreen(props: {
           <button type="button" onClick={onOpenCustomizer} className="shrink-0 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700">
             Abrir personalizador
           </button>
+        </div>
+
+        <div className="pos-card has-tag space-y-3" data-tone="1">
+          <span className="pos-tag">Menu para los clientes</span>
+          <div>
+            <p className="text-sm text-zinc-500">
+              Enciende un puerto aparte donde <span className="font-semibold">solo</span> existe el menu.
+              Sirve para que los clientes lo vean sin abrir el punto de venta a internet: en el puerto
+              del POS (4780) no hay forma de que entren, y aqui tampoco se pueden escribir datos.
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-semibold text-zinc-700">
+            <input
+              type="checkbox"
+              checked={menuPublico}
+              onChange={(e) => setMenuPublico(e.target.checked)}
+              className="h-4 w-4 accent-emerald-800"
+            />
+            Encender el puerto del menu ({puertoMenu || '4781'})
+          </label>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-zinc-500">Puerto:</span>
+            <input
+              type="number"
+              value={puertoMenu}
+              onChange={(e) => setPuertoMenu(e.target.value)}
+              className="w-24 rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+            />
+            <button type="button" onClick={loadIp} className="rounded-xl border border-emerald-800 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50">
+              Ver la direccion
+            </button>
+          </div>
+          {menuPublico && networkInfo && networkInfo.addresses.length > 0 && (
+            <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
+              Se enciende al reiniciar la app. En la red del restaurante:
+              <br />
+              {networkInfo.addresses.map((ip) => `http://${ip}:${puertoMenu || '4781'}/menu`).join('  ·  ')}
+              <br />
+              Para que lo vean desde internet hay que apuntar el tunel o el reenvio de puertos del
+              router a <span className="font-bold">este</span> puerto, nunca al 4780.
+            </p>
+          )}
         </div>
 
         <div className="pos-card has-tag space-y-4" data-tone="0">
@@ -273,11 +324,12 @@ export default function SettingsScreen(props: {
               <input
                 value={completePin}
                 onChange={(e) => setCompletePin(e.target.value)}
-                placeholder="Vacío = función desactivada"
+                placeholder={completePinPuesto ? 'Ya hay un PIN puesto: escribe uno nuevo para cambiarlo' : 'Escribe un PIN (o déjalo vacío para desactivarlo)'}
                 className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
               />
               <p className="mt-1 text-xs text-zinc-400">
                 Con este PIN se entra a la pantalla de completado desde otro dispositivo para marcar lo surtido.
+                {completePinPuesto && ' Ahora está guardado cifrado: nadie puede leerlo, ni siquiera desde el sistema.'}
               </p>
             </div>
             <div>
