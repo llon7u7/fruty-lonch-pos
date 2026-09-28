@@ -49,7 +49,7 @@ export function clearServerConfig(userData: string): void {
  * la que se le puso el archivo a mano, y así queda con un clic.
  */
 export function primeraVezHtml(serverActual: string): string {
-  const urlInicial = serverActual === '' ? 'http://192.168.1.78:4780' : serverActual
+  const urlInicial = serverActual
   const marcada = serverActual === '' ? '' : ' marcada'
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <title>Fruty Lonch — ¿qué caja eres?</title><style>
@@ -71,6 +71,7 @@ input:focus{outline:none;border-color:#2f6b4f}
 .enviar:disabled{opacity:.6;cursor:default}
 .volver{background:none;border:0;color:#2f6b4f;font:inherit;font-weight:700;cursor:pointer;margin-top:1rem;padding:.4rem 0}
 .err{color:#a3241c;font-weight:700;margin-top:1rem;min-height:1.2rem}
+.pista{color:#684027;font-size:.88rem;margin:.4rem 0 0;line-height:1.4}
 .aviso{background:#fff6e0;border:1px solid #e0c48c;border-radius:12px;padding:.7rem .9rem;margin-bottom:1.2rem;font-size:.92rem}
 </style></head><body><div class="caja">
 <h1>¿Qué caja eres?</h1>
@@ -88,7 +89,9 @@ puede cobrar.</span></button>
 </div>
 <div id="pregunta" class="oculto">
 <label for="url">¿Dónde está la Caja 1? Escribe su dirección</label>
-<input id="url" type="text" value="${urlInicial}" placeholder="http://192.168.1.78:4780" autocomplete="off">
+<input id="url" type="text" value="${urlInicial}" placeholder="http://192.168.0.10:4780" autocomplete="off">
+<p className="pista">Se ve en la Caja 1: abre su app, Ajustes → Pantallas remotas. Empieza con
+<code>http://</code> y termina en <code>:4780</code>.</p>
 <button type="button" class="enviar" id="conectar">Conectar</button>
 <button type="button" class="volver" onclick="volver()">&larr; Volver</button>
 </div>
