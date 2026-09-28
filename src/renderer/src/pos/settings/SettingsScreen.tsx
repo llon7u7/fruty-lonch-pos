@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/api'
 import { cajaDeEsteEquipo, setCajaDeEsteEquipo } from '../../shared/caja'
-import { NIVELES, aplicarEscala } from '../../shared/accesibilidad'
+import { NIVELES, NIVELES_BOTONES, aplicarEscala } from '../../shared/accesibilidad'
 import type { Settings } from '../../shared/types'
 
 interface Terminal {
@@ -212,7 +212,7 @@ export default function SettingsScreen(props: {
           <div>
             <label className="mb-1.5 block text-sm font-semibold text-zinc-700">Tamaño de los botones</label>
             <div className="flex gap-2">
-              {NIVELES.map((n) => (
+              {NIVELES_BOTONES.map((n) => (
                 <button
                   key={n.valor}
                   type="button"

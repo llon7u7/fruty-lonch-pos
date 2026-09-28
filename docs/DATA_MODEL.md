@@ -38,7 +38,7 @@ Configuración llave→valor (el valor es JSON). Se lee con `getSettings()` en `
 | `currency` | moneda (ISO) | MXN |
 | `printer` | `{enabled, interface, vendor, widthMM}` | deshabilitado |
 | `nota_amount` | precio fijo del cobro por nota (comedor) | 80 |
-| `ui_font_scale` / `ui_button_scale` | accesibilidad: letra y botones (1 = normal, 1.15 = grande, 1.3 = muy grande) | 1.1 / 1.15 |
+| `ui_font_scale` / `ui_button_scale` | accesibilidad: letra (1 / 1.15 / 1.3) y botones (1 / 1.25 / 1.5), multiplicadores | 1.1 / 1.15 |
 
 ## 2. categories
 

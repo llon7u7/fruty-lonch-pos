@@ -166,7 +166,7 @@ export default function SaleScreen(props: {
   }
 
   return (
-    <div className="flex h-full gap-4 p-6">
+    <div className="pos-venta flex h-full gap-4 p-6">
       <section className="pos-card has-tag mt-4 mb-2 flex min-w-0 flex-1 flex-col" data-tone="0">
         <span className="pos-tag">Menú de hoy</span>
         <div className="mb-4 flex items-center justify-end gap-3">

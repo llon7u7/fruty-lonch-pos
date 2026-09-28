@@ -2231,6 +2231,24 @@ html {
   min-height: calc(2.75rem * var(--ui-botones));
 }
 
+/* La pantalla de venta es la que se maneja con el dedo: aquí todos los botones
+   tienen alto mínimo de dedo (2.9rem = 46px), y ese mínimo también crece con
+   --ui-botones. Los controles redondos chicos (los + y − de la cuenta) se
+   exceptúan: su tamaño ya sale de --ui-botones en .pos-qty. */
+.pos-venta :is(button) {
+  min-height: calc(2.9rem * var(--ui-botones));
+}
+
+.pos-venta :is(button).pos-qty {
+  min-height: 0;
+}
+
+.pos-dish-photo,
+.pos-dish-letter {
+  width: calc(3.2rem * var(--ui-botones));
+  height: calc(3.2rem * var(--ui-botones));
+}
+
 /* ---------- Pantallas de cocina y completado ---------- */
 
 .cmp-screen {

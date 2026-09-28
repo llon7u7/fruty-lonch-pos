@@ -12,10 +12,18 @@ export const NIVELES = [
   { valor: 1.3, etiqueta: 'Muy grande' }
 ] as const
 
+/** Los botones tienen más recorrido que la letra: 1.25 y 1.5 se notan al dedo. */
+export const NIVELES_BOTONES = [
+  { valor: 1, etiqueta: 'Normal' },
+  { valor: 1.25, etiqueta: 'Grande' },
+  { valor: 1.5, etiqueta: 'Muy grande' }
+] as const
+
 export function aplicarEscala(fuente: number, botones: number): void {
   const raiz = document.documentElement
+  // los nombres tienen que ser los mismos que usa el bloque de accesibilidad de styles.css
   raiz.style.setProperty('--ui-fs', String(fuente))
-  raiz.style.setProperty('--ui-btn', String(botones))
+  raiz.style.setProperty('--ui-botones', String(botones))
 }
 
 let yaCargada = false
