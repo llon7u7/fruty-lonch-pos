@@ -251,23 +251,24 @@ entre ambas. Las fotos son archivos locales (no internet): se suben desde Catál
 (pestaña Platillos → editar) y se sirven vía `/files`. En dev, Vite proxea `/files` a
 `:4780`. Es una decisión pendiente del cliente conservar ambos modos o solo uno.
 
-**Menú para los clientes (puerto aparte)**: el dueño cambió de opinión y ahora sí quiere el menú
-publicado en internet (gratis, sin pagar hosting). Para no abrir el POS, `buildPublicApp()`
-(`server.ts`) levanta un **segundo listener** (settings `public_menu_enabled` y
-`public_menu_port`, default **4781**, apagado por defecto) que solo sirve `GET /menu`, `/assets/*`,
-`/files/*` y los GET que el menú necesita (`/api/theme`, `/api/daily-menu`, `/api/settings`, más
-`/api/health` e `/api/info`). Cualquier otra ruta es 404 y cualquier método que no sea GET/HEAD es
-405. **A propósito no se le conecta el `WsHub`**: en ese puerto no hay WebSocket, así que nadie ve
-pedidos en vivo. Ojo: ahí **no** se sirve la carpeta del renderer con `express.static` (eso dejaría
-el `index.html` del POS también en `/`), solo `/assets` y `/menu`. `RunningServer` ahora trae
-`publicPort`/`publicServer`; el interruptor se aplica al reiniciar la app (lo avisa el cartel de
-Ajustes). Si el router o el túnel apunta al 4781 y no al 4780, lo que queda publicado es el menú y
-nada más. Ojo también: `/api/settings` es de solo lectura pero **trae la configuración de la
-impresora**; si eso molesta, se filtra por ruta en `buildPublicApp` (no se hizo porque el menú usa
-los colores de ahí).
+**Red local / internet**: habrá internet, pero **solo para los equipos del negocio**
+(pantallas del menú y el sistema POS). A los clientes NO se les da WiFi ni QR (decisión
+del dueño, para que no vayan "por el internet"). El menú lo sirve la PC de caja por la
+red local (`/menu`), así que funciona incluso si el internet se cae; las pantallas del
+menú solo necesitan estar en la misma red que la PC.
 
-**Red local / internet**: el POS (4780) y las pantallas de cocina se quedan **en la red local,
-sin exponer a internet**. El menú que ven los clientes sale por el 4781 (ver arriba).
+**PENDIENTE de preguntar al cliente** (no implemented, se revirtió a propósito): si además
+quieren que los clientes vean el menú **desde internet**, en su propio celular, con datos
+móviles. Hasta ahora el POS no tiene ni un segundo puerto: todo vive en el 4780, que **no se
+debe exponer nunca** (no pide autenticación: cualquiera que llegue puede crear y cancelar
+pedidos, imprimirlos, ver las ventas y abrir/cerrar turnos). Si el cliente lo quiere, la
+implementación sería un **listener aparte de solo lectura** (settings `public_menu_enabled` /
+`public_menu_port`, 4781 por defecto) que sirva únicamente `/menu`, `/assets`, `/files` y los
+GET de `theme`, `daily-menu` y `settings`, con 404 en todo lo demás, 405 en cualquier método que
+no sea GET/HEAD y **sin** `WsHub`. Para llegar a internet gratis habría que apuntar el router o
+un túnel a ese puerto y no al 4780 (opciones a cotizar: dominio ngrok gratuito, o dominio
+propio + Cloudflare Tunnel; hosting de pago no sirve porque el menú cambia cada día). Antes de
+programar, confirmar también si el internet del restaurante tiene IPv4 pública o CGNAT.
 (pantallas del menú y el sistema POS). A los clientes NO se les da WiFi ni QR (decisión
 del dueño, para que no vayan "por el internet"). El menú lo sirve la PC de caja por la
 red local (`/menu`), así que funciona incluso si el internet se cae; las pantallas del

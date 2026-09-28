@@ -30,9 +30,6 @@ function backupDatabase(db: Db, dataDir: string): void {
 export interface RunningServer {
   port: number
   server: Server
-  /** Segundo puerto, solo de lectura, para el menú de los clientes (ver buildPublicApp). */
-  publicPort: number | null
-  publicServer: Server | null
   db: Db
   dbPath: string
   hub: WsHub
@@ -43,64 +40,6 @@ interface AppBundle {
   app: ReturnType<typeof express>
   server: Server
   hub: WsHub
-}
-
-/**
- * Lo único que el menú público necesita leer. Todo lo demás (pedidos, turnos, catálogo, ajustes
- * que escriben) responde 404 aquí, y los métodos distintos de GET/HEAD se rechazan: así, aunque
- * este puerto quede abierto a internet, el POS no está al alcance.
- */
-const RUTAS_PUBLICAS = [/^\/?theme$/, /^\/?daily-menu$/, /^\/?settings$/, /^\/?health$/, /^\/?info$/]
-
-function buildPublicApp(db: Db, dirs: ServerDirs, printer: PrinterService, hub: WsHub): Server {
-  const app = express()
-  // A propósito no se conecta el WsHub: aquí no hay WebSocket, así que nadie ve pedidos en vivo.
-  const server = createServer(app)
-
-  app.use((req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.status(405).json({ ok: false, error: 'Este puerto solo sirve el menú' })
-      return
-    }
-    next()
-  })
-  app.use(
-    '/api',
-    (req, res, next) => {
-      if (RUTAS_PUBLICAS.some((ruta) => ruta.test(req.path))) {
-        next()
-        return
-      }
-      res.status(404).json({ ok: false, error: 'No disponible' })
-    },
-    createApiRouter(db, dirs, printer, hub)
-  )
-  app.use('/files', express.static(path.join(dirs.dataDir, 'uploads')))
-
-  app.use((req, res, next) => {
-    if (req.path.startsWith('/assets/')) {
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-    } else {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate')
-    }
-    next()
-  })
-
-  // A proposito NO se sirve la carpeta completa con express.static: eso pondria el index.html
-  // tambien en la raiz y el POS quedaria accesible en este puerto. Solo /assets (el JS y el CSS
-  // del menu) y /menu.
-  app.use('/assets', express.static(path.resolve(dirs.staticDir, 'assets')))
-  const indexHtml = path.resolve(dirs.staticDir, 'index.html')
-  const staticExists = fs.existsSync(indexHtml)
-  app.use((req, res) => {
-    if (staticExists && (req.path === '/menu' || req.path.startsWith('/menu/'))) {
-      res.sendFile(indexHtml)
-      return
-    }
-    res.status(404).json({ ok: false, error: 'Solo esta el menu en este puerto' })
-  })
-
-  return server
 }
 
 function buildApp(db: Db, dirs: ServerDirs, printer: PrinterService): AppBundle {
@@ -150,30 +89,11 @@ function buildApp(db: Db, dirs: ServerDirs, printer: PrinterService): AppBundle 
   return { app, server, hub }
 }
 
-/** Levanta el segundo puerto (solo menú). Escucha en el puerto pedido; null si no se pudo. */
-function startPublicMenu(
-  db: Db,
-  dirs: ServerDirs,
-  printer: PrinterService,
-  hub: WsHub,
-  port: number
-): Promise<{ port: number; server: Server } | null> {
-  const server = buildPublicApp(db, dirs, printer, hub)
-  return new Promise((resolve) => {
-    server.once('error', (err: NodeJS.ErrnoException) => {
-      console.error('[fruty] no se pudo abrir el puerto del menu público:', err.message)
-      resolve(null)
-    })
-    server.listen(port, '0.0.0.0', () => resolve({ port, server }))
-  })
-}
-
 export function startServer(dirs: ServerDirs, port = DEFAULT_PORT): Promise<RunningServer> {
   ensureDefaultTheme(dirs.templatesDir)
   const db = Db.open(dirs.dataDir)
   backupDatabase(db, dirs.dataDir)
-  const ajustes = getSettings(db)
-  const printer = new PrinterService(ajustes.printer)
+  const printer = new PrinterService(getSettings(db).printer)
   const { server, hub } = buildApp(db, dirs, printer)
 
   return new Promise((resolve, reject) => {
@@ -187,24 +107,13 @@ export function startServer(dirs: ServerDirs, port = DEFAULT_PORT): Promise<Runn
         }
       })
       server.listen(port + attempt, '0.0.0.0', () => {
-        const publicPort = ajustes.public_menu_enabled
-          ? ajustes.public_menu_port
-          : 0
-        const terminado = publicPort > 0
-          ? startPublicMenu(db, dirs, printer, hub, publicPort)
-          : Promise.resolve(null)
-        void terminado.then((publico) => {
-          if (publico) console.log(`[fruty] menu publico en http://0.0.0.0:${publico.port}/menu`)
-          resolve({
-            port: port + attempt,
-            server,
-            publicPort: publico?.port ?? null,
-            publicServer: publico?.server ?? null,
-            db,
-            dbPath: path.join(dirs.dataDir, 'fruty-pos.db'),
-            hub,
-            printer
-          })
+        resolve({
+          port: port + attempt,
+          server,
+          db,
+          dbPath: path.join(dirs.dataDir, 'fruty-pos.db'),
+          hub,
+          printer
         })
       })
     }

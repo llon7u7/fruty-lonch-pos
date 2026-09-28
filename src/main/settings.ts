@@ -21,8 +21,6 @@ export interface AppSettings {
   menu_template: string
   menu_display_mode: 'list' | 'slides' | 'auto'
   /** Puerto aparte que solo sirve el menú, para abrirlo a internet sin exponer el POS. */
-  public_menu_enabled: boolean
-  public_menu_port: number
   orders_sound_enabled: boolean
   /** Solo para escribir: se guarda con hash y nunca se devuelve. Ver setCompletePin. */
   orders_complete_pin: string
@@ -61,8 +59,6 @@ const DEFAULTS: AppSettings = {
   orders_sound_enabled: true,
   orders_complete_pin: '',
   orders_complete_pin_set: false,
-  public_menu_enabled: false,
-  public_menu_port: 4781,
   nota_amount: 80,
   printer: {
     enabled: false,

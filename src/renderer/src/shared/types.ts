@@ -125,8 +125,6 @@ export interface Settings {
   /** Nunca viene con valor: se escribe para cambiarla (el servidor la guarda con hash). */
   orders_complete_pin: string
   orders_complete_pin_set: boolean
-  public_menu_enabled: boolean
-  public_menu_port: number
   nota_amount: number
   printer: {
     enabled: boolean
