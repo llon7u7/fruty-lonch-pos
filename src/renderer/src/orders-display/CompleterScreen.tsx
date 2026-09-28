@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../shared/api'
+import { aplicarEscalaGuardada } from '../shared/accesibilidad'
 import { fmtMoney, todayISO } from '../shared/format'
 import { dialWs, type WsMessage } from '../shared/ws'
 import type { OrderSummary } from '../shared/types'
@@ -14,6 +15,7 @@ function fmtTime(iso: string): string {
 }
 
 export default function CompleterScreen(): React.JSX.Element {
+  aplicarEscalaGuardada()
   const [token, setToken] = useState<string>(() => window.localStorage.getItem(TOKEN_KEY) ?? '')
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState<'login' | 'complete' | null>(null)

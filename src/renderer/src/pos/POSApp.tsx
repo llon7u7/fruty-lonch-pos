@@ -3,6 +3,7 @@ import { apiGet, apiPost } from '../shared/api'
 import { cajaDeEsteEquipo, setCajaDeEsteEquipo } from '../shared/caja'
 import { fmtDate, fmtTime, todayISO } from '../shared/format'
 import { setOnline } from '../shared/connection'
+import { aplicarEscalaGuardada } from '../shared/accesibilidad'
 import type { Health } from '../shared/types'
 import CatalogScreen from './catalog/CatalogScreen'
 import MenuScreen from './menu/MenuScreen'
@@ -17,6 +18,7 @@ import logoUrl from '../../../brand/Logo_Fruty.svg'
 const NAV_ITEMS = ['Venta', 'Pedidos', 'Catálogo', 'Menú del día', 'Turnos', 'Proveedores', 'Reportes', 'Ajustes']
 
 export default function POSApp(): React.JSX.Element {
+  aplicarEscalaGuardada()
   const [health, setHealth] = useState<Health | null>(null)
   const [connected, setConnected] = useState(false)
   const [active, setActive] = useState('Venta')

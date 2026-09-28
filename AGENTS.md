@@ -214,6 +214,7 @@ Rutas con parámetro (`:id`) nunca deben definirse antes que una fija tipo `reor
 | Pedidos (cocina monitor) | `src/renderer/src/orders-display/OrdersDisplay.tsx` |
 | Completado (cocina)      | `src/renderer/src/orders-display/CompleterScreen.tsx` |
 | Tipos/formatos  | `src/renderer/src/shared/*`                             |
+| Accesibilidad   | `src/renderer/src/shared/accesibilidad.ts` + bloque final de `styles.css` |
 
 ## Estado actual
 
@@ -264,6 +265,21 @@ de hacer un listener público de solo lectura (era `buildPublicApp` en `server.t
 settings `public_menu_*`). Si algún día lo vuelve a pedir, esa es la forma correcta: un
 listener aparte con whitelist de GET, 405 en escrituras y sin `WsHub`, apuntando el router o
 un túnel a ese puerto y nunca al 4780.
+
+- **Accesibilidad (letra y botones)**: el cliente pidió letra y botones "un poco más grandes".
+  Son dos settings, `ui_font_scale` y `ui_button_scale` (multiplicadores: 1 = Normal, 1.15 =
+  Grande, 1.3 = Muy grande; de fábrica 1.1 y 1.15), que se eligen en Ajustes → tarjeta "Letra y
+  botones" y se aplican con dos variables CSS: `--ui-fs` multiplica la letra (todo el CSS está en
+  rem/em, y `html { font-size: calc(16px * var(--ui-fs)) }` arrastra los tamaños derivados) y
+  `--ui-botones` agranda los botones táctiles (`.pos-tab`, `.pos-dish`, `.pos-pay`, `.pos-method`,
+  `.pos-bill`, `.pos-qty`, `.fr-btn`, `.cmp-done`, `.fr-qty`, más una altura mínima de 2.75rem en
+  los botones grandes de Tailwind). El bloque va al final de `src/renderer/src/styles.css` y los
+  valores por defecto están en `:root`, para que la app ya se vea grande aunque el servidor no
+  responda. `shared/accesibilidad.ts` los sobrescribe desde `/api/settings` (una vez por carga,
+  con `aplicarEscalaGuardada()`, llamada desde `POSApp`, `MenuDisplay`, `OrdersDisplay` y
+  `CompleterScreen`): como viven en el servidor, el cambio llega a **las dos cajas y a las
+  pantallas de cocina**, y es global, no por pantalla.
+
 
 **El menú NO se diseña desde el POS**: el cliente prefiere el diseño ya hecho y no piensa
 cambiarlo ni por festividades, así que se borró el personalizador (`MenuCustomizer.tsx` y su

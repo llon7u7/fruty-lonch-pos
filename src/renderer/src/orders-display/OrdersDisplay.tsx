@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiGet, apiPut } from '../shared/api'
+import { aplicarEscalaGuardada } from '../shared/accesibilidad'
 import { todayISO } from '../shared/format'
 import { dialWs, type WsMessage } from '../shared/ws'
 import type { OrderSummary } from '../shared/types'
@@ -28,6 +29,7 @@ function fmtTime(iso?: string): string {
 }
 
 export default function OrdersDisplay(): React.JSX.Element {
+  aplicarEscalaGuardada()
   const [conn, setConn] = useState<ConnectionState>({ status: 'closed' })
   const [cards, setCards] = useState<Array<{ key: string; order: OrderSummary }>>([])
   const [lastUpdate, setLastUpdate] = useState<string>('')

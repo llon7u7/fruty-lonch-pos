@@ -107,6 +107,8 @@ export interface Settings {
   iva_rate: number
   currency: string
   menu_display_mode: 'list' | 'slides' | 'auto'
+  ui_font_scale: number
+  ui_button_scale: number
   orders_sound_enabled: boolean
   /** Nunca viene con valor: se escribe para cambiarla (el servidor la guarda con hash). */
   orders_complete_pin: string

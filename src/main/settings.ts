@@ -9,6 +9,9 @@ export interface AppSettings {
   iva_rate: number
   currency: string
   menu_display_mode: 'list' | 'slides' | 'auto'
+  /** Accesibilidad: 1 = normal, 1.15 = grande, 1.3 = muy grande. */
+  ui_font_scale: number
+  ui_button_scale: number
   orders_sound_enabled: boolean
   /** Solo para escribir: se guarda con hash y nunca se devuelve. Ver setCompletePin. */
   orders_complete_pin: string
@@ -33,6 +36,8 @@ const DEFAULTS: AppSettings = {
   iva_rate: 0.16,
   currency: 'MXN',
   menu_display_mode: 'auto',
+  ui_font_scale: 1.1,
+  ui_button_scale: 1.15,
   orders_sound_enabled: true,
   orders_complete_pin: '',
   orders_complete_pin_set: false,

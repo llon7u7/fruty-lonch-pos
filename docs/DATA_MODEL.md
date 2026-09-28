@@ -36,10 +36,9 @@ Configuración llave→valor (el valor es JSON). Se lee con `getSettings()` en `
 | `slogan` | lema | Comida fresca y rápida |
 | `iva_rate` | tasa de IVA (0.16) | 0.16 |
 | `currency` | moneda (ISO) | MXN |
-| `colors` | paleta del logo `{primary,secondary,accent,background,surface,text,textMuted}` | verde/rojo frutal |
-| `menu_hero_image` | imagen/banner del día para /menu | '' |
 | `printer` | `{enabled, interface, vendor, widthMM}` | deshabilitado |
 | `nota_amount` | precio fijo del cobro por nota (comedor) | 80 |
+| `ui_font_scale` / `ui_button_scale` | accesibilidad: letra y botones (1 = normal, 1.15 = grande, 1.3 = muy grande) | 1.1 / 1.15 |
 
 ## 2. categories
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/api'
 import { cajaDeEsteEquipo, setCajaDeEsteEquipo } from '../../shared/caja'
+import { NIVELES, aplicarEscala } from '../../shared/accesibilidad'
 import type { Settings } from '../../shared/types'
 
 interface Terminal {
@@ -39,6 +40,8 @@ export default function SettingsScreen(props: {
   const [completePin, setCompletePin] = useState('')
   const [completePinPuesto, setCompletePinPuesto] = useState(false)
   const [notaAmount, setNotaAmount] = useState('80')
+  const [escalaFuente, setEscalaFuente] = useState(1.1)
+  const [escalaBotones, setEscalaBotones] = useState(1.15)
   const [legalName, setLegalName] = useState('')
   const [rfc, setRfc] = useState('')
   const [busy, setBusy] = useState<'save' | 'test' | null>(null)
@@ -47,6 +50,16 @@ export default function SettingsScreen(props: {
   const [caja, setCaja] = useState(() => cajaDeEsteEquipo())
   const cajaDecidida = window.fruty?.caja ?? ''
   const [nuevaCaja, setNuevaCaja] = useState('')
+
+  const elegirFuente = (valor: number): void => {
+    setEscalaFuente(valor)
+    aplicarEscala(valor, escalaBotones)
+  }
+
+  const elegirBotones = (valor: number): void => {
+    setEscalaBotones(valor)
+    aplicarEscala(escalaFuente, valor)
+  }
 
   const cargarCajas = async (): Promise<void> => {
     try {
@@ -77,6 +90,8 @@ export default function SettingsScreen(props: {
           setSoundEnabled(s.orders_sound_enabled)
           setCompletePin('')
           setCompletePinPuesto(Boolean(s.orders_complete_pin_set))
+          setEscalaFuente(s.ui_font_scale > 0 ? s.ui_font_scale : 1.1)
+          setEscalaBotones(s.ui_button_scale > 0 ? s.ui_button_scale : 1.15)
           void loadIp()
           setNotaAmount(String(s.nota_amount ?? 80))
           setLegalName(s.legal_name ?? '')
@@ -105,6 +120,8 @@ export default function SettingsScreen(props: {
         printer: draft,
         orders_sound_enabled: soundEnabled,
         orders_complete_pin: completePin === '' ? undefined : completePin,
+        ui_font_scale: escalaFuente,
+        ui_button_scale: escalaBotones,
         legal_name: legalName.trim(),
         rfc: rfc.trim().toUpperCase(),
         nota_amount: Number(notaAmount) > 0 ? Number(notaAmount) : 0
@@ -163,6 +180,58 @@ export default function SettingsScreen(props: {
             Configura la térmica del establecimiento (RPT006S, 80 mm). Elige USB (driver de
             Windows) si la conectas por cable a la PC, o red TCP/IP si la usas por Ethernet.
           </p>
+        </div>
+
+        <div className="pos-card has-tag space-y-4" data-tone="1">
+          <span className="pos-tag">Letra y botones</span>
+          <div>
+            <p className="text-sm text-zinc-500">
+              Para que se lea y se toque más fácil. Se aplica a esta caja y a las pantallas de
+              cocina, y se ve al instante: solo se guarda cuando aprietas "Guardar".
+            </p>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-semibold text-zinc-700">Tamaño de la letra</label>
+            <div className="flex gap-2">
+              {NIVELES.map((n) => (
+                <button
+                  key={n.valor}
+                  type="button"
+                  onClick={() => elegirFuente(n.valor)}
+                  className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-bold ${
+                    escalaFuente === n.valor
+                      ? 'border-emerald-800 bg-emerald-800 text-white'
+                      : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                  }`}
+                >
+                  <span style={{ fontSize: `${n.valor}rem` }}>{n.etiqueta}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-semibold text-zinc-700">Tamaño de los botones</label>
+            <div className="flex gap-2">
+              {NIVELES.map((n) => (
+                <button
+                  key={n.valor}
+                  type="button"
+                  onClick={() => elegirBotones(n.valor)}
+                  className={`flex-1 rounded-xl border px-3 text-sm font-bold ${
+                    escalaBotones === n.valor
+                      ? 'border-emerald-800 bg-emerald-800 text-white'
+                      : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                  }`}
+                  style={{ paddingTop: `${0.5 * n.valor}rem`, paddingBottom: `${0.5 * n.valor}rem` }}
+                >
+                  {n.etiqueta}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-zinc-400">
+              "Muy grande" es para cuando se usa el dedo en una tablet o una pantalla suelta.
+            </p>
+          </div>
         </div>
 
         <div className="pos-card has-tag space-y-4" data-tone="0">

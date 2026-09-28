@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { apiGet } from '../shared/api'
+import { aplicarEscalaGuardada } from '../shared/accesibilidad'
 import { fmtMoney, fmtDate, todayISO } from '../shared/format'
 import type { DailyMenuItem, Settings, ThemeResponse } from '../shared/types'
 import { dialWs, type WsMessage } from '../shared/ws'
@@ -16,6 +17,7 @@ function forcedMode(): 'list' | 'slides' | null {
 }
 
 export default function MenuDisplay(): React.JSX.Element {
+  aplicarEscalaGuardada()
   const [theme, setTheme] = useState<ThemeResponse | null>(null)
   const [menu, setMenu] = useState<DailyMenuItem[]>([])
   const [mode, setMode] = useState<'list' | 'slides' | 'auto'>('list')
