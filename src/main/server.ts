@@ -6,7 +6,6 @@ import express from 'express'
 import { Db } from './db'
 import { getSettings } from './settings'
 import { PrinterService } from './printer'
-import { ensureDefaultTheme } from './themes'
 import { createApiRouter, type ServerDirs } from './api'
 import { WsHub } from './hub'
 
@@ -90,7 +89,6 @@ function buildApp(db: Db, dirs: ServerDirs, printer: PrinterService): AppBundle 
 }
 
 export function startServer(dirs: ServerDirs, port = DEFAULT_PORT): Promise<RunningServer> {
-  ensureDefaultTheme(dirs.templatesDir)
   const db = Db.open(dirs.dataDir)
   backupDatabase(db, dirs.dataDir)
   const printer = new PrinterService(getSettings(db).printer)
@@ -125,10 +123,9 @@ function runStandalone(): void {
   const home = os.homedir()
   const dataDir = process.env['FRUTY_DATA_DIR'] ?? path.join(home, '.fruty-lonch-pos')
   const staticDir = process.env['FRUTY_STATIC_DIR'] ?? path.join(process.cwd(), 'out', 'renderer')
-  const templatesDir = process.env['FRUTY_TEMPLATES_DIR'] ?? path.join(dataDir, 'templates')
   const port = Number(process.env['FRUTY_PORT'] ?? DEFAULT_PORT)
 
-  startServer({ dataDir, staticDir, templatesDir }, port)
+  startServer({ dataDir, staticDir }, port)
     .then((running) => {
       console.log(`[fruty] servidor listo en http://0.0.0.0:${running.port}`)
       console.log(`[fruty] base de datos en ${running.dbPath}`)

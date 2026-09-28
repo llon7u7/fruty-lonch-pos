@@ -6,13 +6,12 @@ import path from 'node:path'
 import { Db, type SqlValue } from './db'
 import { completePinMatches, getSettings, setCompletePin, setSetting, type AppSettings } from './settings'
 import { PrinterService, buildTicket, type ReceiptItem, type TicketPayment } from './printer'
-import { readMenuTheme, writeMenuTheme, type MenuTheme } from './themes'
+import { MENU_THEME } from './menu-theme'
 import type { WsHub } from './hub'
 
 export interface ServerDirs {
   dataDir: string
   staticDir: string
-  templatesDir: string
 }
 
 // El dinero de un pedido cuenta aunque la cocina lo marque como completado o la caja lo marque
@@ -1069,61 +1068,11 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     notifyMenuChanged()
   })
 
-  router.put('/theme', (req, res) => {
-    const body = req.body ?? {}
+  router.get('/theme', (_req, res) => {
     const settings = getSettings(db)
-    const template = typeof body.template === 'string' && body.template ? body.template : settings.menu_template
-    const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : null
-    const theme = writeMenuTheme(dirs.templatesDir, template, {
-      ...(body.theme && typeof body.theme === 'object' ? (body.theme as Partial<MenuTheme>) : {}),
-      ...(body.colors && typeof body.colors === 'object' ? { colors: body.colors as MenuTheme['colors'] } : {}),
-      ...(body.pos && typeof body.pos === 'object' ? { pos: body.pos as MenuTheme['pos'] } : {})
-    })
-    const next: Record<string, unknown> = { menu_template: template }
-    if (typeof body.hero_image === 'string') {
-      if (date) next[`menu_hero_image_${date}`] = body.hero_image
-      else next.menu_hero_image = body.hero_image
-    }
-    if (body.brand && typeof body.brand === 'object') {
-      const b = body.brand as { name?: string; slogan?: string; colors?: unknown; hero_image?: string }
-      if (typeof b.name === 'string') next.brand_name = b.name
-      if (typeof b.slogan === 'string') next.slogan = b.slogan
-      if (b.colors && typeof b.colors === 'object') next.colors = b.colors
-      if (typeof b.hero_image === 'string') {
-        if (date) next[`menu_hero_image_${date}`] = b.hero_image
-        else next.menu_hero_image = b.hero_image
-      }
-    }
-    if (typeof body.colors === 'object') next.colors = body.colors
-    for (const k of Object.keys(next)) setSetting(db, k, next[k])
-    const updated = getSettings(db)
-    const datedHero = date ? db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', `menu_hero_image_${date}`)?.value : undefined
-    let heroImage = updated.menu_hero_image
-    if (datedHero) {
-      try { heroImage = JSON.parse(datedHero) as string } catch { heroImage = datedHero }
-    }
-    ok(res, { theme, brand: { name: updated.brand_name, slogan: updated.slogan, colors: updated.colors, hero_image: heroImage } })
-    notifyMenuChanged()
-  })
-
-  router.get('/theme', (req, res) => {
-    const settings = getSettings(db)
-    const theme: MenuTheme = readMenuTheme(dirs.templatesDir, settings.menu_template)
-    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : null
-    const datedHero = date ? db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', `menu_hero_image_${date}`)?.value : undefined
-    let heroImage = settings.menu_hero_image
-    if (datedHero) {
-      try { heroImage = JSON.parse(datedHero) as string } catch { heroImage = datedHero }
-    }
-    theme.hero = { ...theme.hero, image: heroImage }
     ok(res, {
-      theme,
-      brand: {
-        name: settings.brand_name,
-        slogan: settings.slogan,
-        colors: settings.colors,
-        hero_image: heroImage
-      }
+      theme: MENU_THEME,
+      brand: { name: settings.brand_name, slogan: settings.slogan }
     })
   })
 

@@ -49,7 +49,7 @@ externas. Documentado también en `AGENTS.md`.
 1. **Win POS (`/`)** — operación diaria: vender, ver catálogo, programar menú del día, turnos,
    reportes, ajustes (impresora, colores, logo).
 2. **Menú público (`/menu`)** — pantalla bonita para mostrar el menú del día. Plantilla
-   editable (colores del logo, tipografías, imagen/banner del día). Ver `themes.ts`.
+   fijo en `src/main/menu-theme.ts` (el cliente no lo va a editar).
 3. **Pantalla de pedidos (`/pedidos`)** — tarjetas grandes en tiempo real vía WebSocket
    (`/ws`), aviso sonoro opcional (F4).
 4. **Servidor embebido** — API REST + estáticos + WebSocket en el proceso principal de Electron.
@@ -67,7 +67,7 @@ fruty-lonch-pos/
 │  │  ├─ index.ts                 # Electron: ventana + arranque del servidor
 │  │  ├─ server.ts                # Express + ws + rutas + estáticos (también standalone)
 │  │  ├─ settings.ts              # ajustes de la app (IVA, colores, impresora...)
-│  │  ├─ themes.ts                # plantillas del menú (default)
+│  │  ├─ menu-theme.ts            # diseño fijo del menú público
 │  │  ├─ db/index.ts              # wrapper Db + SCHEMA (SQLite vía node:sqlite)
 │  │  ├─ db/seed.ts               # datos de demostración
 │  │  └─ printer/index.ts         # PrinterService (stub; real en F3)
@@ -78,7 +78,6 @@ fruty-lonch-pos/
 │     ├─ menu-display/MenuDisplay.tsx
 │     ├─ orders-display/OrdersDisplay.tsx
 │     └─ shared/{api,ws,format,types}.ts
-├─ templates/menu/default/theme.json   # plantilla predeterminada (referencia; la real se copia al userData)
 ├─ scripts/server.js                   # arranca el servidor standalone (FRUTY_STANDALONE=1)
 ├─ docs/                               # plan, datos, TODO, impresora
 └─ AGENTS.md                           # contexto para agentes de IA (cuota inicial)

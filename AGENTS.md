@@ -32,7 +32,7 @@ Electron (processo principal: src/main)
    ├─ hub.ts        → WsHub (WebSocket /ws, broadcast)
    ├─ db/           → Db wrapper (node:sqlite), SCHEMA, seed de demostración
    ├─ settings.ts   → getSettings/setSetting (IVa, colores, impresora...)
-   ├─ themes.ts     → plantillas del menú (default con colores del logo)
+   ├─ menu-theme.ts → el diseño del menú público, fijo en el código
    └─ printer/      → PrinterService (stub)
 Renderer (src/renderer) → React + Tailwind, modos por ruta (App.tsx)
 ```
@@ -65,7 +65,7 @@ Luego probar el servidor standalone (arranca y cierra en el mismo proceso para e
 procesos huérfanos):
 
 ```bash
-node -e "const { startServer } = require('./out/main/server.js'); const d={dataDir:'/tmp/fruty-test',staticDir:require('path').join(process.cwd(),'out/renderer'),templatesDir:'/tmp/fruty-test/templates'}; startServer(d,4970).then(async s=>{const r=await fetch('http://127.0.0.1:'+s.port+'/api/health'); console.log(await r.json()); s.server.close()})"
+node -e "const { startServer } = require('./out/main/server.js'); const d={dataDir:'/tmp/fruty-test',staticDir:require('path').join(process.cwd(),'out/renderer')}; startServer(d,4970).then(async s=>{const r=await fetch('http://127.0.0.1:'+s.port+'/api/health'); console.log(await r.json()); s.server.close()})"
 ```
 
 **OJO:** el proceso principal de Electron requiere pantalla; si el entorno es headless
@@ -202,7 +202,7 @@ Rutas con parámetro (`:id`) nunca deben definirse antes que una fija tipo `reor
 | DB (wrappper)   | `src/main/db/index.ts` (SCHEMA aquí)                    |
 | Datos demo      | `src/main/db/seed.ts`                                   |
 | Config app      | `src/main/settings.ts`                                  |
-| Plantillas menú | `src/main/themes.ts`, `templates/menu/default/theme.json` |
+| Diseño del menú | `src/main/menu-theme.ts` |
 | Impresora       | `src/main/printer/index.ts`                             |
 | POS             | `src/renderer/src/pos/POSApp.tsx`                       |
 | Pedidos (caja)  | `src/renderer/src/pos/orders/OrdersScreen.tsx`         |
@@ -252,24 +252,24 @@ entre ambas. Las fotos son archivos locales (no internet): se suben desde Catál
 `:4780`. Es una decisión pendiente del cliente conservar ambos modos o solo uno.
 
 **Red local / internet**: habrá internet, pero **solo para los equipos del negocio**
-(pantallas del menú y el sistema POS). A los clientes NO se les da WiFi ni QR (decisión
-del dueño, para que no vayan "por el internet"). El menú lo sirve la PC de caja por la
-red local (`/menu`), así que funciona incluso si el internet se cae; las pantallas del
-menú solo necesitan estar en la misma red que la PC.
+(pantallas del menú y el sistema POS). El menú lo sirve la PC de caja por la red local
+(`/menu`), así que funciona incluso si el internet se cae; las pantallas del menú solo
+necesitan estar en la misma red que la PC.
 
-**PENDIENTE de preguntar al cliente** (no implemented, se revirtió a propósito): si además
-quieren que los clientes vean el menú **desde internet**, en su propio celular, con datos
-móviles. Hasta ahora el POS no tiene ni un segundo puerto: todo vive en el 4780, que **no se
-debe exponer nunca** (no pide autenticación: cualquiera que llegue puede crear y cancelar
-pedidos, imprimirlos, ver las ventas y abrir/cerrar turnos). Si el cliente lo quiere, la
-implementación sería un **listener aparte de solo lectura** (settings `public_menu_enabled` /
-`public_menu_port`, 4781 por defecto) que sirva únicamente `/menu`, `/assets`, `/files` y los
-GET de `theme`, `daily-menu` y `settings`, con 404 en todo lo demás, 405 en cualquier método que
-no sea GET/HEAD y **sin** `WsHub`. Para llegar a internet gratis habría que apuntar el router o
-un túnel a ese puerto y no al 4780 (opciones a cotizar: dominio ngrok gratuito, o dominio
-propio + Cloudflare Tunnel; hosting de pago no sirve porque el menú cambia cada día). Antes de
-programar, confirmar también si el internet del restaurante tiene IPv4 pública o CGNAT.
-(pantallas del menú y el sistema POS). A los clientes NO se les da WiFi ni QR (decisión
-del dueño, para que no vayan "por el internet"). El menú lo sirve la PC de caja por la
-red local (`/menu`), así que funciona incluso si el internet se cae; las pantallas del
-menú solo necesitan estar en la misma red que la PC.
+**Ya NO se va a publicar el menú en internet**: el cliente lo confirmó (no quiere que los
+clientes lo consulten desde su celular con datos móviles, ni WiFi/QR para clientes). El 4780
+nunca se expone a internet y **no hay un segundo puerto**: todo vive en el 4780, que no pide
+autenticación, así que abrirlo daría acceso a pedidos, ventas y turnos. Se deshecho el intento
+de hacer un listener público de solo lectura (era `buildPublicApp` en `server.ts` con los
+settings `public_menu_*`). Si algún día lo vuelve a pedir, esa es la forma correcta: un
+listener aparte con whitelist de GET, 405 en escrituras y sin `WsHub`, apuntando el router o
+un túnel a ese puerto y nunca al 4780.
+
+**El menú NO se diseña desde el POS**: el cliente prefiere el diseño ya hecho y no piensa
+cambiarlo ni por festividades, así que se borró el personalizador (`MenuCustomizer.tsx` y su
+pestaña), `PUT /api/theme`, las plantillas (`templates/menu/*`, `themes.ts`,
+`ensureDefaultTheme`, `templatesDir` en `ServerDirs`) y los settings `colors`, `menu_template`
+y `menu_hero_image*`. Ahora `GET /api/theme` (api.ts) devuelve solo lo fijo de
+`src/main/menu-theme.ts` más `brand.name`/`brand.slogan`: **diseño = código**. Para cambiar un
+color se edita ese archivo y ya. Ojo: `menu_display_mode` (lista/slides/auto) sí sigue en
+Ajustes, porque es cómo se ve el menú, no su diseño.

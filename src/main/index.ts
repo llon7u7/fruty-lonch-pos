@@ -23,7 +23,6 @@ function resolveDirs(): ServerDirsWithUserData {
     userData,
     dataDir: process.env['FRUTY_DATA_DIR'] ?? userData,
     staticDir: process.env['FRUTY_STATIC_DIR'] ?? path.join(app.getAppPath(), 'out', 'renderer'),
-    templatesDir: path.join(userData, 'templates')
   }
 }
 

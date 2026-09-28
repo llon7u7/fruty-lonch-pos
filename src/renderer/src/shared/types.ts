@@ -71,16 +71,6 @@ export interface DailyMenuItem {
 export interface Brand {
   name: string
   slogan: string
-  colors: {
-    primary: string
-    secondary: string
-    accent: string
-    background: string
-    surface: string
-    text: string
-    textMuted: string
-  }
-  hero_image: string
 }
 
 export interface MenuTheme {
@@ -101,7 +91,6 @@ export interface MenuTheme {
     showPrices: boolean
     showCategories: boolean
   }
-  hero: { image: string; title: string }
   footnote: string
 }
 
@@ -117,9 +106,6 @@ export interface Settings {
   slogan: string
   iva_rate: number
   currency: string
-  colors: Brand['colors']
-  menu_hero_image: string
-  menu_template: string
   menu_display_mode: 'list' | 'slides' | 'auto'
   orders_sound_enabled: boolean
   /** Nunca viene con valor: se escribe para cambiarla (el servidor la guarda con hash). */

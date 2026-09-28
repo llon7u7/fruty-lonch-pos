@@ -26,7 +26,7 @@ export default function MenuDisplay(): React.JSX.Element {
 
   const load = useCallback((): void => {
     const date = todayISO()
-    apiGet<ThemeResponse>(`/api/theme?date=${date}`)
+    apiGet<ThemeResponse>('/api/theme')
       .then(setTheme)
       .catch(() => setError('No se pudo cargar el tema'))
     apiGet<DailyMenuItem[]>(`/api/daily-menu?date=${date}`)
@@ -97,7 +97,7 @@ export default function MenuDisplay(): React.JSX.Element {
       text: '#212121',
       textMuted: '#616161'
     }
-    const palette = theme?.theme.colors ?? theme?.brand.colors ?? defaultPalette
+    const palette = theme?.theme.colors ?? defaultPalette
     return {
       '--color-primary': palette.primary ?? defaultPalette.primary,
       '--color-secondary': palette.secondary ?? '#17352a',

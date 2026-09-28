@@ -38,7 +38,6 @@ Configuración llave→valor (el valor es JSON). Se lee con `getSettings()` en `
 | `currency` | moneda (ISO) | MXN |
 | `colors` | paleta del logo `{primary,secondary,accent,background,surface,text,textMuted}` | verde/rojo frutal |
 | `menu_hero_image` | imagen/banner del día para /menu | '' |
-| `menu_template` | nombre de plantilla activa | default |
 | `printer` | `{enabled, interface, vendor, widthMM}` | deshabilitado |
 | `nota_amount` | precio fijo del cobro por nota (comedor) | 80 |
 

@@ -8,19 +8,7 @@ export interface AppSettings {
   slogan: string
   iva_rate: number
   currency: string
-  colors: {
-    primary: string
-    secondary: string
-    accent: string
-    background: string
-    surface: string
-    text: string
-    textMuted: string
-  }
-  menu_hero_image: string
-  menu_template: string
   menu_display_mode: 'list' | 'slides' | 'auto'
-  /** Puerto aparte que solo sirve el menú, para abrirlo a internet sin exponer el POS. */
   orders_sound_enabled: boolean
   /** Solo para escribir: se guarda con hash y nunca se devuelve. Ver setCompletePin. */
   orders_complete_pin: string
@@ -44,17 +32,6 @@ const DEFAULTS: AppSettings = {
   slogan: 'Comida fresca y rápida',
   iva_rate: 0.16,
   currency: 'MXN',
-  colors: {
-    primary: '#26a060',
-    secondary: '#17352a',
-    accent: '#dcbf40',
-    background: '#f8f7ef',
-    surface: '#ffffff',
-    text: '#17352a',
-    textMuted: '#5f6d66'
-  },
-  menu_hero_image: '',
-  menu_template: 'default',
   menu_display_mode: 'auto',
   orders_sound_enabled: true,
   orders_complete_pin: '',
@@ -82,8 +59,6 @@ export function getSettings(db: Db): AppSettings {
     }
   }
   const settings = { ...DEFAULTS, ...stored } as AppSettings
-  const legacy = settings.colors.primary === '#c62828' && settings.colors.secondary === '#2e7d32' && settings.colors.accent === '#ffb300'
-  if (legacy) settings.colors = { ...DEFAULTS.colors }
   // El PIN de completado se guarda con hash (ver setCompletePin): lo que sale de aquí es solo
   // la bandera de "ya hay uno puesto", nunca el PIN. Antes se mandaba en claro y cualquiera que
   // abriera /api/settings se lo llevaba.

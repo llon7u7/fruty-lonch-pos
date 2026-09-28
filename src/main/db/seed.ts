@@ -98,8 +98,6 @@ export function seedDemoData(db: Db): void {
     text: '#17352a',
     textMuted: '#5f6d66'
   })
-  setSetting(db, 'menu_hero_image', '')
-  setSetting(db, 'menu_template', 'default')
   setSetting(db, 'printer', {
     enabled: false,
     interface: '',

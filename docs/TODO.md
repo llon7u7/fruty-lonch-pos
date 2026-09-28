@@ -81,7 +81,7 @@ Modelo confirmado por el cliente: **3nStar RPT006S**, térmica 80 mm, conectada 
 
 ## F4 — Pantallas web ✅
 
-- [x] `/menu`: personalizador por fecha — banner/imagen del día, selección de plantilla, colores del logo
+- [x] `/menu`: el diseño quedó fijo en `src/main/menu-theme.ts`. El personalizador por fecha (banner del día, plantillas, colores) **se borró**: el cliente no lo va a usar
 - [x] `/menu`: leer colores/imágenes de `settings` + `theme.json` (editable desde la app y/o a mano)
 - [x] `/pedidos`: tarjetas grandes + aviso sonoro opcional
 - [x] Botón en la app para ver **IP local** (la usa el dueño en la pantalla del menú; a los

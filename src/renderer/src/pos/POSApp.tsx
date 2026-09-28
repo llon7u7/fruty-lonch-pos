@@ -5,7 +5,6 @@ import { fmtDate, fmtTime, todayISO } from '../shared/format'
 import { setOnline } from '../shared/connection'
 import type { Health } from '../shared/types'
 import CatalogScreen from './catalog/CatalogScreen'
-import MenuCustomizer from './customizer/MenuCustomizer'
 import MenuScreen from './menu/MenuScreen'
 import OrdersScreen from './orders/OrdersScreen'
 import ReportsScreen from './reports/ReportsScreen'
@@ -144,11 +143,9 @@ export default function POSApp(): React.JSX.Element {
         {active === 'Ajustes' && (
           <SettingsScreen
             onNotice={setNotice}
-            onOpenCustomizer={() => setActive('Personalizar menú')}
             onCajaChange={setCaja}
           />
         )}
-        {active === 'Personalizar menú' && <MenuCustomizer onNotice={setNotice} />}
       </main>
     </div>
   )

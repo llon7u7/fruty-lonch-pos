@@ -31,10 +31,9 @@ const DEFAULT_PRINTER: PrinterDraft = {
 
 export default function SettingsScreen(props: {
   onNotice: (msg: string) => void
-  onOpenCustomizer: () => void
   onCajaChange: (name: string) => void
 }): React.JSX.Element {
-  const { onNotice, onOpenCustomizer, onCajaChange } = props
+  const { onNotice, onCajaChange } = props
   const [draft, setDraft] = useState<PrinterDraft>(DEFAULT_PRINTER)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [completePin, setCompletePin] = useState('')
@@ -164,16 +163,6 @@ export default function SettingsScreen(props: {
             Configura la térmica del establecimiento (RPT006S, 80 mm). Elige USB (driver de
             Windows) si la conectas por cable a la PC, o red TCP/IP si la usas por Ethernet.
           </p>
-        </div>
-
-        <div className="pos-card has-tag flex items-center justify-between gap-4" data-tone="2">
-          <span className="pos-tag">Diseño del menú público</span>
-          <div>
-            <p className="text-sm text-zinc-600">Cambia colores, banner y acomoda la pantalla como en un editor visual.</p>
-          </div>
-          <button type="button" onClick={onOpenCustomizer} className="shrink-0 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700">
-            Abrir personalizador
-          </button>
         </div>
 
         <div className="pos-card has-tag space-y-4" data-tone="0">
