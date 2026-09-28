@@ -149,6 +149,23 @@ verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run
   `POST /api/orders/:id/print` responde **409** si el ticket ya salió, salvo que se mande
   `{ reprint: true }` (imprime con banner `*** REIMPRESIÓN ***`). Si la impresora falla
   (`ok: false`) NO se marca como impreso, para poder reintentar.
+- **Licencia (suscripción mensual)**: el POS se cobra por mes. La licencia vive en la base de
+  **caja 1** (fila única de la tabla `license`, `id = 1`) y la etapa se **calcula** contra la fecha
+  de hoy, así que nadie cambia un estado a mano: hay cuatro (`src/main/license.ts`) — `activa`
+  (silencio), `cortesia` (7 días de aviso siempre visible, se sigue vendiendo), `una_caja` (solo
+  cobra la caja principal, la otra recibe 402) y `bloqueada` (la apaga el dueño desde su laptop con
+  `PUT /api/license/lock` + la llave de administración, que se instala sola con el primer código
+  `--llave-admin`). Lo único que se corta es la **venta** (`vendeEstaCaja()` en `api.ts`, sobre
+  `POST /orders` y el pago a proveedores): ver e imprimir pedidos, completar, entregar, **abrir y
+  cerrar turno y el corte de caja** siguen funcionando SIEMPRE, porque si no el turno se queda
+  abierto y el dinero no cuadra. Ojo: al agregar algo que mueva dinero hay que decidir a mano si pasa
+  por `vendeEstaCaja()`. El aviso sale en POS, cocina y Ajustes (`LicenciaAviso`); en `/menu` **no**,
+  esa pantalla es de cara al cliente. Los códigos se firman con **Ed25519** y la app solo trae la
+  llave pública (`license-public-key.ts`): el restaurante no puede fabricar uno ni alargar la
+  licencia. La privada está FUERA del repo, en `~/fruty-licencias/llave-privada.pem` (si se pierde,
+  no se pueden volver a generar códigos) y se usa con `scripts/generar-licencia.cjs`. OJO: el
+  cuerpo del código es base64 **sensible a mayúsculas**, así que al pegarlo solo se quitan los
+  espacios, nunca pasar todo a mayúsculas. Detalle completo en `docs/LICENCIA.md`.
 - **Folios**: `MAX(order_number)+1` se calcula **dentro** de la transacción de creación (node:sqlite
   es síncrono, así que dos cajas no pueden sacar el mismo folio) y `order_number` es `UNIQUE` como
   segunda barrera. `PRAGMA busy_timeout = 5000` hace que las escrituras esperen en vez de tirar
@@ -171,7 +188,8 @@ verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run
 ## Mapa de rutas de la API
 
 `GET /api/health` · `GET/PUT /api/settings` · `GET/POST /api/terminals` + `PUT/DELETE
-/api/terminals/:id` · `POST /api/auth/login` (PIN de completado)
+/api/terminals/:id` · `GET /api/license` + `POST /api/license/activate` + `PUT /api/license/lock` ·
+`POST /api/auth/login` (PIN de completado)
 `GET /api/categories` + `POST` + `PUT/DELETE
 /api/categories/:id` + `PUT /api/categories/reorder` (antes de `:id`) · `GET /api/products`
 + `POST` + `PUT/DELETE /api/products/:id` + `POST /api/products/:id/photo` · `GET /api/option-groups` + `POST` +
@@ -207,6 +225,8 @@ Rutas con parámetro (`:id`) nunca deben definirse antes que una fija tipo `reor
 | POS             | `src/renderer/src/pos/POSApp.tsx`                       |
 | Pedidos (caja)  | `src/renderer/src/pos/orders/OrdersScreen.tsx`         |
 | Proveedores     | `src/renderer/src/pos/suppliers/SuppliersScreen.tsx`    |
+| Licencia (API)  | `src/main/license.ts`, `src/main/api.ts` (`/api/license*`) |
+| Aviso licencia  | `src/renderer/src/pos/components/LicenciaAviso.tsx` + `shared/licencia.ts` |
 | Catálogo        | `src/renderer/src/pos/catalog/CatalogScreen.tsx`        |
 | Menú del día    | `src/renderer/src/pos/menu/MenuScreen.tsx`              |
 | Modal genérico  | `src/renderer/src/pos/components/Modal.tsx`             |

@@ -8,10 +8,14 @@ import { completePinMatches, getSettings, setCompletePin, setSetting, type AppSe
 import { PrinterService, buildTicket, type ReceiptItem, type TicketPayment } from './printer'
 import { MENU_THEME } from './menu-theme'
 import type { WsHub } from './hub'
+import { activarLicencia, estadoLicencia, esLlaveAdmin, fijarCajaPrincipal, ponerBloqueo } from './license'
 
 export interface ServerDirs {
   dataDir: string
   staticDir: string
+  /** Nombre de la caja que guarda los datos (caja 1). La licencia la usa para saber cuál sigue
+   *  vendiendo cuando ya no alcanza para las dos. */
+  caja?: string
 }
 
 // El dinero de un pedido cuenta aunque la cocina lo marque como completado o la caja lo marque
@@ -494,6 +498,15 @@ function orderSummary(db: Db, orderId: number): Record<string, unknown> {
 
 export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterService, hub: WsHub): Router {
   const router = Router()
+  /**
+   * Caja que está hablando. Si no manda `x-fruty-terminal` (un navegador suelto, p. ej. la
+   * pantalla del menú) se toma la del servidor: es la que guarda los datos, o sea, la principal.
+   */
+  const cajaDe = (req: Request): string => {
+    const header = req.headers['x-fruty-terminal']
+    const nombre = Array.isArray(header) ? header[0] : header
+    return (nombre ?? '').trim() === '' ? (dirs.caja ?? '') : String(nombre).trim()
+  }
   const sessions = new Map<string, { expiresAt: number }>()
   const sessionFor = (req: Request): boolean => {
     const header = req.headers.authorization ?? ''
@@ -510,6 +523,57 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   const notifyMenuChanged = (): void => {
     hub.broadcast({ type: 'menu_changed', time: new Date().toISOString() })
   }
+
+  /**
+   * Estado de la suscripción. Lo consulta el POS para el aviso y el botón de cobrar; no trae nada
+   * que sirva para fabricarse una licencia (la llave de administración solo vive en el hash).
+   */
+  /**
+   * Lo que se corta cuando la licencia no alcanza es la VENTA (y el pago a proveedores, que también
+   * es salida de dinero). Todo lo demás sigue: ver pedidos, imprimirlos, completarlos, entregarlos y
+   * el corte de caja. Si el corte no se pudiera hacer, el turno se quedaría abierto y el dinero sin
+   * cuadrar, que es justo lo que el dueño no puede dejar pasar.
+   */
+  const vendeEstaCaja = (req: Request, res: Response): boolean => {
+    const estado = estadoLicencia(db, cajaDe(req))
+    if (estado.estaCajaVende) return true
+    fail(res, 402, estado.mensajeCajaSecundaria || estado.mensaje || 'El servicio está suspendido por falta de pago')
+    return false
+  }
+
+  router.get('/license', (req, res) => {
+    const caja = cajaDe(req)
+    const estado = estadoLicencia(db, caja)
+    fijarCajaPrincipal(db, caja)
+    ok(res, estado)
+  })
+
+  /** Activar con el código que manda el dueño del sistema. */
+  router.post('/license/activate', (req, res) => {
+    const codigo = typeof (req.body as { codigo?: unknown })?.codigo === 'string' ? String((req.body as { codigo: string }).codigo) : ''
+    const r = activarLicencia(db, codigo)
+    if (!r.ok) {
+      fail(res, 400, r.error)
+      return
+    }
+    fijarCajaPrincipal(db, cajaDe(req))
+    ok(res, estadoLicencia(db, cajaDe(req)))
+  })
+
+  /** Apagar o prender el bloqueo total. Solo con la llave de administración. */
+  router.put('/license/lock', (req, res) => {
+    if (!esLlaveAdmin(db, String(req.headers['x-fruty-admin'] ?? ''))) {
+      fail(res, 403, 'Llave de administración incorrecta')
+      return
+    }
+    const bloqueada = (req.body as { bloqueada?: unknown })?.bloqueada
+    if (typeof bloqueada !== 'boolean') {
+      fail(res, 400, 'Dile si se bloquea (true) o se desbloquea (false)')
+      return
+    }
+    ponerBloqueo(db, bloqueada)
+    ok(res, estadoLicencia(db, cajaDe(req)))
+  })
 
   router.get('/health', (_req, res) => {
     const settings = getSettings(db)
@@ -1384,6 +1448,8 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.post('/suppliers/:id/pay', (req, res) => {
+    // Pagar a un proveedor es sacar dinero de la caja: con la licencia vencida tampoco se deja.
+    if (!vendeEstaCaja(req, res)) return
     const id = asInt(req.params.id)
     if (id === null) {
       fail(res, 400, 'Identificador inválido')
@@ -1573,6 +1639,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.post('/orders', (req, res) => {
+    if (!vendeEstaCaja(req, res)) return
     const body = req.body as {
       notes?: unknown
       payments?: unknown

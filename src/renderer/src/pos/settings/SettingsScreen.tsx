@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/api'
 import { cajaDeEsteEquipo, setCajaDeEsteEquipo } from '../../shared/caja'
 import { NIVELES, NIVELES_BOTONES, aplicarEscala } from '../../shared/accesibilidad'
+import { refrescarLicencia, useLicencia } from '../../shared/licencia'
+import { fmtDate } from '../../shared/format'
 import type { Settings } from '../../shared/types'
 
 interface Terminal {
@@ -45,6 +47,10 @@ export default function SettingsScreen(props: {
   const [legalName, setLegalName] = useState('')
   const [rfc, setRfc] = useState('')
   const [busy, setBusy] = useState<'save' | 'test' | null>(null)
+  const [codigo, setCodigo] = useState('')
+  const [activando, setActivando] = useState(false)
+  const [licMsg, setLicMsg] = useState('')
+  const lic = useLicencia()
   const [networkInfo, setNetworkInfo] = useState<{ addresses: string[]; port: number } | null>(null)
   const [cajas, setCajas] = useState<Terminal[]>([])
   const [caja, setCaja] = useState(() => cajaDeEsteEquipo())
@@ -104,7 +110,7 @@ export default function SettingsScreen(props: {
         if (!cancelled) setCajas(lista)
       })
       .catch(() => undefined)
-    return () => {
+  return () => {
       cancelled = true
     }
   }, [])
@@ -149,6 +155,24 @@ export default function SettingsScreen(props: {
 
   const servidorRemoto = window.fruty?.serverUrl ?? ''
 
+  const activar = async (): Promise<void> => {
+    setActivando(true)
+    setLicMsg('')
+    try {
+      await apiPost('/api/license/activate', { codigo })
+      const estado = await refrescarLicencia()
+      setCodigo('')
+      setLicMsg('Listo, el servicio quedó activo.')
+      props.onNotice(
+        estado && estado.stage === 'activa' ? `Licencia activa hasta el ${fmtDate(estado.expira)}` : 'Código activado'
+      )
+    } catch (e) {
+      setLicMsg(e instanceof Error ? e.message : 'No se pudo activar')
+    } finally {
+      setActivando(false)
+    }
+  }
+
   return (
     <div className="h-full overflow-y-auto p-6">
       <div className="mx-auto max-w-2xl space-y-8">
@@ -180,6 +204,66 @@ export default function SettingsScreen(props: {
             Configura la térmica del establecimiento (RPT006S, 80 mm). Elige USB (driver de
             Windows) si la conectas por cable a la PC, o red TCP/IP si la usas por Ethernet.
           </p>
+        </div>
+
+        <div className="pos-card has-tag space-y-4" data-tone="0">
+          <span className="pos-tag">Licencia</span>
+          <div>
+            <p className="text-sm text-zinc-500">
+              {lic
+                ? lic.stage === 'activa'
+                  ? 'Servicio al día. Aquí se pega el código que te da el proveedor cuando pagas.'
+                  : 'Pega aquí el código de acceso que te da el proveedor para seguir usando el servicio.'
+                : 'Pega aquí el código de acceso que te da el proveedor.'}
+            </p>
+          </div>
+          {lic && (
+            <div>
+              <div className="lic-dato">
+                <b>Estado</b>
+                <span>
+                  {lic.stage === 'activa'
+                    ? `Al día hasta el ${fmtDate(lic.expira)}`
+                    : lic.stage === 'cortesia'
+                      ? `Vencida, ${lic.diasRestantes} día(s) de cortesía`
+                      : lic.stage === 'una_caja'
+                        ? 'Vencida: solo una caja puede cobrar'
+                        : 'Suspendido'}
+                </span>
+              </div>
+              {lic.cliente && (
+                <div className="lic-dato">
+                  <b>Negocio</b>
+                  <span>{lic.cliente}</span>
+                </div>
+              )}
+              {lic.cajaPermitida && (
+                <div className="lic-dato">
+                  <b>Caja principal</b>
+                  <span>{lic.cajaPermitida}</span>
+                </div>
+              )}
+            </div>
+          )}
+          <div className="lic-form">
+            <textarea
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value)}
+              placeholder="FRUTY-…"
+              aria-label="Código de acceso"
+            />
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void activar()}
+                disabled={activando || codigo.trim() === ''}
+                className="rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {activando ? 'Activando…' : 'Activar'}
+              </button>
+              {licMsg && <span className="text-sm text-zinc-600">{licMsg}</span>}
+            </div>
+          </div>
         </div>
 
         <div className="pos-card has-tag space-y-4" data-tone="1">

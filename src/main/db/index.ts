@@ -2,6 +2,7 @@ import { randomBytes, scryptSync } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { DIAS_PRUEBA, hoyLocalISO, sumarDias } from '../license'
 import { seedDemoData } from './seed'
 
 export type SqlValue = string | number | bigint | null | Uint8Array
@@ -70,6 +71,12 @@ export class Db {
       for (const nombre of ['Caja 1', 'Caja 2']) {
         this.run('INSERT INTO terminals (name, created_at) VALUES (?, ?)', nombre, new Date().toISOString())
       }
+    }
+    // Licencia: la fila es única (id = 1) y arranca con el mes de prueba incluido, para que una
+    // instalación nueva se pueda usar de inmediato. Las bases que ya existen la reciben aquí la
+    // primera vez que abren.
+    if (this.get<{ n: number }>('SELECT COUNT(*) AS n FROM license')?.n === 0) {
+      this.run('INSERT INTO license (id, cliente, expira, emitido) VALUES (1, ?, ?, ?)', '', sumarDias(hoyLocalISO(), DIAS_PRUEBA), hoyLocalISO())
     }
     // Limpieza: pedidos que quedaron 'pendiente' sin nada del menú del día (papas, tiendita,
     // hielo, bebidas) nunca fueron a la cocina, así que se marcan entregados de una vez; si no se
@@ -305,6 +312,17 @@ CREATE TABLE IF NOT EXISTS terminals (
   name       TEXT NOT NULL UNIQUE,
   is_active  INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS license (
+  id          INTEGER PRIMARY KEY CHECK (id = 1),
+  cliente     TEXT    NOT NULL DEFAULT '',
+  codigo      TEXT    NOT NULL DEFAULT '',
+  expira      TEXT    NOT NULL DEFAULT '',
+  emitido     TEXT    NOT NULL DEFAULT '',
+  bloqueada   INTEGER NOT NULL DEFAULT 0,
+  caja        TEXT    NOT NULL DEFAULT '',
+  admin_hash  TEXT    NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS users (

@@ -4,6 +4,7 @@ import { aplicarEscalaGuardada } from '../shared/accesibilidad'
 import { fmtMoney, todayISO } from '../shared/format'
 import { dialWs, type WsMessage } from '../shared/ws'
 import type { OrderSummary } from '../shared/types'
+import { LicenciaAviso } from '../pos/components/LicenciaAviso'
 import logoUrl from '../../../brand/Logo_Fruty.svg'
 import bannerUrl from '../../../brand/Banner.svg'
 
@@ -124,6 +125,7 @@ export default function CompleterScreen(): React.JSX.Element {
   if (!token) {
     return (
       <div className="fr-screen cmp-screen">
+        <LicenciaAviso compacto />
         <img src={bannerUrl} alt="" className="menu-static-banner menu-static-banner--top" aria-hidden="true" />
         <img src={bannerUrl} alt="" className="menu-static-banner" aria-hidden="true" />
 

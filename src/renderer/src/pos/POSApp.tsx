@@ -5,6 +5,7 @@ import { fmtDate, fmtTime, todayISO } from '../shared/format'
 import { setOnline } from '../shared/connection'
 import { aplicarEscalaGuardada } from '../shared/accesibilidad'
 import type { Health } from '../shared/types'
+import { LicenciaAviso } from './components/LicenciaAviso'
 import CatalogScreen from './catalog/CatalogScreen'
 import MenuScreen from './menu/MenuScreen'
 import OrdersScreen from './orders/OrdersScreen'
@@ -124,6 +125,8 @@ export default function POSApp(): React.JSX.Element {
           </button>
         ))}
       </nav>
+
+      <LicenciaAviso />
 
       {notice && (
         <div className="pos-notice" role="status">

@@ -4,6 +4,7 @@ import { aplicarEscalaGuardada } from '../shared/accesibilidad'
 import { todayISO } from '../shared/format'
 import { dialWs, type WsMessage } from '../shared/ws'
 import type { OrderSummary } from '../shared/types'
+import { LicenciaAviso } from '../pos/components/LicenciaAviso'
 import logoUrl from '../../../brand/Logo_Fruty.svg'
 import bannerUrl from '../../../brand/Banner.svg'
 
@@ -138,6 +139,8 @@ export default function OrdersDisplay(): React.JSX.Element {
   return (
     <div className="fr-screen ord-screen">
       <img src={bannerUrl} alt="" className="menu-static-banner menu-static-banner--top" aria-hidden="true" />
+
+      <LicenciaAviso compacto />
 
       <header className="ord-header">
         <img src={logoUrl} alt="Fruty Lonch" className="ord-logo" />

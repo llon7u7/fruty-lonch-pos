@@ -125,7 +125,7 @@ function runStandalone(): void {
   const staticDir = process.env['FRUTY_STATIC_DIR'] ?? path.join(process.cwd(), 'out', 'renderer')
   const port = Number(process.env['FRUTY_PORT'] ?? DEFAULT_PORT)
 
-  startServer({ dataDir, staticDir }, port)
+  startServer({ dataDir, staticDir, caja: process.env['FRUTY_CAJA'] ?? 'Caja 1' }, port)
     .then((running) => {
       console.log(`[fruty] servidor listo en http://0.0.0.0:${running.port}`)
       console.log(`[fruty] base de datos en ${running.dbPath}`)

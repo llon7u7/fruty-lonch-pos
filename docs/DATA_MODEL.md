@@ -213,3 +213,20 @@ Auditoría simple: `type` (sistema/venta/turno/proveedor/impresora…) + `messag
 - Precios: REAL; formatear a 2 decimales en UI (`shared/format.ts`, `fmtMoney`).
 - IDs de `node:sqlite` vienen como `number | bigint` → siempre `Number(...)` al usarlos.
 - Todas las migraciones futuras: agregar sentencias a `SCHEMA` (es idempotente: `IF NOT EXISTS`).
+
+## Licencia
+
+Una sola fila (`id = 1`). La etapa se calcula contra la fecha de hoy, no se guarda.
+
+| Columna | Qué es |
+|---|---|
+| `cliente` | Nombre del negocio; lo trae el código activado |
+| `codigo` | El código tal como se pegó, para saber con cuál se activó |
+| `expira` | Fecha de vigencia (YYYY-MM-DD) |
+| `emitido` | Día que se activó |
+| `bloqueada` | 1 = el dueño la apagó desde su laptop (`PUT /api/license/lock`) |
+| `caja` | La caja principal; en la etapa `una_caja` es la única que cobra |
+| `admin_hash` | sha256 de la llave de administración. **Nunca se devuelve por la API** |
+
+En una instalación nueva se crea con `DIAS_PRUEBA` (30) días de vigencia. Detalle en
+`docs/LICENCIA.md`.

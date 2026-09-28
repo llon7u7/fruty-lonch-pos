@@ -194,7 +194,7 @@ async function iniciar(dirs: ServerDirsWithUserData): Promise<void> {
     createWindow(4780, serverUrl, caja)
     return
   }
-  const running = await startServer(dirs)
+  const running = await startServer({ ...dirs, caja })
   createWindow(running.port, '', caja)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow(running.port, '', caja)
