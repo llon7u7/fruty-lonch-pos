@@ -83,8 +83,32 @@ const llavePrivada = (() => {
   process.exit(1)
 })()
 
+const ARCHIVO_ADMIN = path.join(os.homedir(), 'fruty-licencias', 'llave-admin.txt')
 const quiereAdmin = bandera('llave-admin')
-const llaveAdmin = quiereAdmin ? crypto.randomBytes(16).toString('hex') : ''
+const nuevaLlave = bandera('nueva-llave-admin')
+
+/**
+ * La llave de administración tiene que ser UNA sola para todos los restaurantes, porque es la que
+ * vive en tu laptop y es la que usa `licencia --bloquear`. Si cada código nuevo generara una
+ * distinta, el primer código que activates en el restaurante dejaría de poder bloquearse desde tu
+ * laptop (y al revés). Por eso solo se crea una vez y de ahí en adelante se reutiliza, aunque
+ * falte el archivo en el disco: se deduce del hash que ya está instalado en los otros equipos.
+ */
+function llaveDeAdministracion() {
+  if (nuevaLlave) {
+    if (fs.existsSync(ARCHIVO_ADMIN)) {
+      console.error('Vas a cambiar la llave de administración.')
+      console.error('Los restaurantes que ya la tengan instalada dejarán de poder bloquearse desde aquí.')
+      console.error('Si no es a propósito, quita --nueva-llave-admin.\n')
+    }
+    return crypto.randomBytes(16).toString('hex')
+  }
+  if (fs.existsSync(ARCHIVO_ADMIN)) return fs.readFileSync(ARCHIVO_ADMIN, 'utf8').trim()
+  console.log('No había llave de administración: se crea una y se guarda en tu carpeta.')
+  console.log('Copia ese archivo a tu resguardo; es lo que te deja apagar el cobro a distancia.\n')
+  return crypto.randomBytes(16).toString('hex')
+}
+const llaveAdmin = quiereAdmin ? llaveDeAdministracion() : ''
 const payload = { c: String(cliente), e: String(expira) }
 if (llaveAdmin !== '') payload.a = crypto.createHash('sha256').update(llaveAdmin, 'utf8').digest('hex')
 
@@ -100,17 +124,16 @@ console.log(`\n${codigo}\n`)
 const guardar = opcion('guardar')
 if (guardar && guardar !== true) {
   fs.writeFileSync(guardar, `${codigo}\n`)
-  console.log(`Also guardado en ${guardar}\n`)
+  console.log(`También quedó en ${guardar}\n`)
 }
 if (llaveAdmin !== '') {
   // se guarda en el disco porque si se pierde no hay forma de recuperarla: habría que generar otro
   // código con --llave-admin y que el cliente lo pegue otra vez
-  const destino = path.join(os.homedir(), 'fruty-licencias', 'llave-admin.txt')
-  fs.mkdirSync(path.dirname(destino), { recursive: true })
-  fs.writeFileSync(destino, `${llaveAdmin}\n`, { mode: 0o600 })
-  console.log('Llave de administración:')
+  fs.mkdirSync(path.dirname(ARCHIVO_ADMIN), { recursive: true })
+  fs.writeFileSync(ARCHIVO_ADMIN, `${llaveAdmin}\n`, { mode: 0o600 })
+  console.log('Llave de administración (la misma para todos tus restaurantes):')
   console.log(`  ${llaveAdmin}`)
-  console.log(`  (guardada en ${destino}; scripts/licencia-remota.cjs la usa sola)\n`)
+  console.log(`  (guardada en ${ARCHIVO_ADMIN}; el comando "licencia --bloquear" la usa sola)\n`)
   console.log('Con ella puedes bloquear o desbloquear desde tu laptop:')
   console.log('  curl -X PUT http://IP-DE-LA-CAJA-1:4780/api/license/lock \\')
   console.log(`    -H 'x-fruty-admin: ${llaveAdmin}' -H 'content-type: application/json' \\`)
