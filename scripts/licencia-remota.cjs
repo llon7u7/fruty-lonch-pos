@@ -63,14 +63,8 @@ function ipDeLaCaja() {
 
 const servidor = opcion('servidor') || `http://${ipDeLaCaja()}:4780`
 
-const llave = (() => {
-  if (!fs.existsSync(archivoLlave)) {
-    console.error(`No está la llave de administración en ${archivoLlave}`)
-    console.error('Se guarda sola al generar el primer código con --llave-admin.')
-    process.exit(1)
-  }
-  return fs.readFileSync(archivoLlave, 'utf8').trim()
-})()
+const hayLlave = fs.existsSync(archivoLlave)
+const llave = hayLlave ? fs.readFileSync(archivoLlave, 'utf8').trim() : ''
 
 const ETAPAS = {
   activa: 'al día, sin avisos',
@@ -80,9 +74,24 @@ const ETAPAS = {
 }
 
 async function pedir(ruta, opciones = {}) {
-  const r = await fetch(`${servidor}/api/license${ruta}`, opciones)
+  let r
+  try {
+    r = await fetch(`${servidor}/api/license${ruta}`, { ...opciones, signal: AbortSignal.timeout(15000) })
+  } catch (e) {
+    console.error(`No hay respuesta de ${servidor}.`)
+    console.error(
+      e?.cause?.code === 'ECONNREFUSED'
+        ? 'En esa máquina no hay nada escuchando en el 4780: el sistema no está abierto, o no es la caja 1.'
+        : 'No se pudo ni conectar: revisa que esa máquina esté en Tailscale (tailscale status), prendida y con el sistema abierto.'
+    )
+    process.exit(1)
+  }
   const cuerpo = await r.json().catch(() => ({}))
   if (!r.ok || cuerpo.ok !== true) {
+    if (r.status === 403) {
+      console.error('La caja 1 no tiene llave de administración instalada.')
+      console.error('Se instala sola al activar el primer código generado con --llave-admin.')
+    }
     console.error(`El servidor respondió ${r.status}: ${cuerpo.error ?? 'sin explicación'}`)
     process.exit(1)
   }
@@ -97,6 +106,11 @@ async function app_licencia() {
   console.log(`Caja 1 en ${servidor}`)
 
   if (bloquear || desbloquear) {
+    if (llave === '') {
+      console.error(`No está la llave de administración en ${archivoLlave}`)
+      console.error('Se guarda sola al generar el primer código con --llave-admin.')
+      process.exit(1)
+    }
     const estado = await pedir('/lock', {
       method: 'PUT',
       headers: { 'x-fruty-admin': llave, 'content-type': 'application/json' },
