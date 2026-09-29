@@ -5,4 +5,6 @@ dist/
 *.log
 .env
 .DS_Store
-*.tsbuildinfofruty-licencias/
+*.tsbuildinfo
+fruty-licencias/
+licencias/
