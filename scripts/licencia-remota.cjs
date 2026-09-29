@@ -32,7 +32,9 @@ const archivoCaja = path.join(CARPETA, 'caja1.txt')
 
 /** La IP de Tailscale de la caja 1. Si ya se encontró una vez, se guarda para no buscarla cada vez. */
 function ipDeLaCaja() {
-  const guardada = fs.existsSync(archivoCaja) ? fs.readFileSync(archivoCaja, 'utf8').trim() : ''
+  const guardada = fs.existsSync(archivoCaja)
+    ? fs.readFileSync(archivoCaja, 'utf8').split('\n')[0].trim()
+    : ''
   const guardadaTailscale = guardada.startsWith('100.') ? guardada : ''
   if (guardadaTailscale !== '') return guardadaTailscale
 
