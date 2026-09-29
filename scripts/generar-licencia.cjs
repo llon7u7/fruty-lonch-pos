@@ -103,12 +103,18 @@ if (guardar && guardar !== true) {
   console.log(`Also guardado en ${guardar}\n`)
 }
 if (llaveAdmin !== '') {
-  console.log('Llave de administración (guárdala tú, con la privada; no se vuelve a mostrar):')
-  console.log(`  ${llaveAdmin}\n`)
+  // se guarda en el disco porque si se pierde no hay forma de recuperarla: habría que generar otro
+  // código con --llave-admin y que el cliente lo pegue otra vez
+  const destino = path.join(os.homedir(), 'fruty-licencias', 'llave-admin.txt')
+  fs.mkdirSync(path.dirname(destino), { recursive: true })
+  fs.writeFileSync(destino, `${llaveAdmin}\n`, { mode: 0o600 })
+  console.log('Llave de administración:')
+  console.log(`  ${llaveAdmin}`)
+  console.log(`  (guardada en ${destino}; scripts/licencia-remota.cjs la usa sola)\n`)
   console.log('Con ella puedes bloquear o desbloquear desde tu laptop:')
   console.log('  curl -X PUT http://IP-DE-LA-CAJA-1:4780/api/license/lock \\')
   console.log(`    -H 'x-fruty-admin: ${llaveAdmin}' -H 'content-type: application/json' \\`)
   console.log(`    -d '{"bloqueada":true}'\n`)
 }
 console.log('Verifícalo sin abrir nada:')
-console.log(`  node scripts/probar-licencia.cjs "${codigo}"\n`)
+console.log(`  node scripts/probar-licencia.cjs "$(cat ${guardar && guardar !== true ? guardar : '/dev/stdin'})"\n`)

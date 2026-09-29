@@ -63,31 +63,71 @@ node scripts/probar-licencia.cjs "FRUTY-...."
 node scripts/probar-licencia.cjs --licencia   # la que está en la base de datos
 ```
 
-## Bloquear y desbloquear desde tu laptop
+## Bloquear y desbloquear desde tu laptop (con Tailscale)
 
-Hace falta que tu laptop llegue a la caja 1. Como la caja 1 **no se expone a internet** (el 4780 sin
-autenticación no puede abrirse al mundo), el camino es uno de estos:
+La caja 1 **no se puede exponer a internet** (el 4780 no tiene autenticación), pero con Tailscale no
+hace falta abrir ningún puerto: las dos máquinas se ven por una red privada de 100.x.x.x aunque estén
+en ciudades distintas. Es gratis hasta 100 equipos, y se entra con la cuenta de Google que ya usas.
 
-- **Tailscale** (gratis, lo más cómodo): se instala en la caja 1 y en tu laptop, y tu laptop ya ve
-  `http://100.x.x.x:4780` de la caja 1 desde donde estés, sin abrir puertos.
-- estar en la misma red del restaurante (cuando vas a visitarlos).
-- VPN del router, si ya tienen una.
+### Una sola vez, en cada máquina
 
-Con la red lista:
+**En la caja 1 (Windows del restaurante):** se instala desde https://tailscale.com/download, se
+inicia sesión con tu cuenta y se deja prendido. En Windows corre como servicio, así que prende solo
+con la computadora. Importante: esa PC tiene que estar en la red del restaurante, y si se reinstala
+o se le cambia el disco hay que volver a instalar Tailscale y a iniciar sesión.
+
+**En tu laptop:** lo mismo, https://tailscale.com/download.
+
+Prueba que ya se ven:
 
 ```bash
-# bloquear
-curl -X PUT http://IP-DE-LA-CAJA-1:4780/api/license/lock \
-  -H 'x-fruty-admin: TU-LLAVE' -H 'content-type: application/json' \
-  -d '{"bloqueada":true}'
-
-# desbloquear
-curl -X PUT http://IP-DE-LA-CAJA-1:4780/api/license/lock \
-  -H 'x-fruty-admin: TU-LLAVE' -H 'content-type: application/json' \
-  -d '{"bloqueada":false}'
+tailscale status        # tiene que listar la caja
 ```
 
-Sin la llave correcta responde 403. Poner un código nuevo también quita el bloqueo.
+### luego, cada mes o cada vez que haga falta
+
+```bash
+node scripts/licencia-remota.cjs                  # en qué etapa está
+node scripts/licencia-remota.cjs --bloquear       # la apagas
+node scripts/licencia-remota.cjs --desbloquear    # la vuelves a prender
+```
+
+El script hace todo solo:
+
+1. busca la caja en `tailscale status` (la que tenga "caja" en el nombre) y guarda su IP en
+   `~/fruty-licencias/caja1.txt` para no buscarla cada vez;
+2. toma la llave de administración de `~/fruty-licencias/llave-admin.txt` (se guardó sola al generar
+   el primer código con `--llave-admin`);
+3. manda el bloqueo y te dice en qué etapa quedó.
+
+Si la caja no se llama "caja..." o hay varias:
+
+```bash
+node scripts/licencia-remota.cjs --caja NOMBRE-EXACTO
+```
+
+Y si un día no hay Tailscale (o estás en el restaurante), se le dice a mano a dónde conectarse:
+
+```bash
+node scripts/licencia-remota.cjs --servidor http://192.168.1.78:4780
+```
+
+Sin la llave correcta el servidor responde 403. Poner un código nuevo también quita el bloqueo.
+
+**Ojo:** bloquear requiere que las dos máquinas estén conectadas a internet (por eso Tailscale y no
+un script suelto). Si el restaurante se quedó sin internet, el bloqueo no se puede mandar desde
+afuera: se tendría que hacer en la máquina o en el próximo corte.
+
+## OJO: el reloj de la caja 1 manda
+
+La vigencia se compara contra la fecha de **la computadora de caja 1**, no contra internet. Si esa
+PC tiene mal la hora (o la pierde en un apagón largo sin pila), la licencia se va a leer mal: puede
+marcar al día a una licencia vencida o al revés. No es una falla de la licencia sino del reloj, y
+afecta igual a los pedidos, al turno y al corte, así que conviene:
+
+- que la caja 1 tenga la hora automática activada (Windows: "Hora de Windows → Sincronizar
+  automáticamente", que es el NTP del sistema);
+- si se nota rareza, revisarla antes de cobrar.
 
 ## La llave criptográfica
 
@@ -119,6 +159,7 @@ monótono o a una copia firmada fuera de la máquina.
 | Consulta del estado | `src/renderer/src/shared/licencia.ts` |
 | Tarjeta de Ajustes | `src/renderer/src/pos/settings/SettingsScreen.tsx` |
 | Generador y verificador | `scripts/generar-licencia.cjs`, `scripts/probar-licencia.cjs` |
+| Bloqueo desde la laptop | `scripts/licencia-remota.cjs` |
 | Prueba de punta a punta | `scripts/prueba-licencia.sh` (levanta su propia base en `/tmp/lic`) |
 
 ## Probarlo

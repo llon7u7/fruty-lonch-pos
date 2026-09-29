@@ -163,7 +163,11 @@ verifica con `npm run server` + `curl` o el fragmento de arriba, no con `npm run
   esa pantalla es de cara al cliente. Los códigos se firman con **Ed25519** y la app solo trae la
   llave pública (`license-public-key.ts`): el restaurante no puede fabricar uno ni alargar la
   licencia. La privada está FUERA del repo, en `~/fruty-licencias/llave-privada.pem` (si se pierde,
-  no se pueden volver a generar códigos) y se usa con `scripts/generar-licencia.cjs`. OJO: el
+  no se pueden volver a generar códigos) y se usa con `scripts/generar-licencia.cjs`. El bloqueo remoto es por **Tailscale** (nada de puertos
+abiertos a internet): `scripts/licencia-remota.cjs [--bloquear|--desbloquear]` busca la caja en
+`tailscale status`, usa la llave de `~/fruty-licencias/llave-admin.txt` (se guarda sola al generar el
+primer código con `--llave-admin`) y con `--servidor http://IP:4780` se le dice a mano a dónde
+conectarse si no hay Tailscale. OJO: el
   cuerpo del código es base64 **sensible a mayúsculas**, así que al pegarlo solo se quitan los
   espacios, nunca pasar todo a mayúsculas. Detalle completo en `docs/LICENCIA.md`.
 - **Folios**: `MAX(order_number)+1` se calcula **dentro** de la transacción de creación (node:sqlite

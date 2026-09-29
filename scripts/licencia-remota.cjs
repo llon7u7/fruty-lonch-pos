@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+/**
+ * Bloquea, desbloquea o consulta la licencia de la caja 1 desde tu laptop, sin tener que estar en el
+ * restaurante. Busca sola la caja por Tailscale, usa sola la llave de administración que se guardó al
+ * generar el primer código, y al final te dice en qué etapa quedó.
+ *
+ *   node scripts/licencia-remota.cjs               # en qué etapa está
+ *   node scripts/licencia-remota.cjs --bloquear
+ *   node scripts/licencia-remota.cjs --desbloquear
+ *   node scripts/licencia-remota.cjs --bloquear --caja caja1-pos
+ *   node scripts/licencia-remota.cjs --estado --servidor http://192.168.1.78:4780
+ *
+ * Para que funcione hace falta Tailscale instalado y prendido en las dos máquinas (la caja 1 y tu
+ * laptop). Está documentado en docs/LICENCIA.md. Si no lo usas, `--servidor` apunta a cualquier
+ * otra dirección donde llegue el 4780 (la red del restaurante, por ejemplo).
+ */
+const { execFileSync } = require('node:child_process')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+
+const args = process.argv.slice(2)
+const opcion = (nombre, porDefecto = '') => {
+  const i = args.indexOf(`--${nombre}`)
+  return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : porDefecto
+}
+const tiene = (nombre) => args.includes(`--${nombre}`)
+
+const CARPETA = path.join(os.homedir(), 'fruty-licencias')
+const archivoLlave = opcion('llave') || path.join(CARPETA, 'llave-admin.txt')
+const archivoCaja = path.join(CARPETA, 'caja1.txt')
+
+/** La IP de Tailscale de la caja 1. Si ya se encontró una vez, se guarda para no buscarla cada vez. */
+function ipDeLaCaja() {
+  const guardada = fs.existsSync(archivoCaja) ? fs.readFileSync(archivoCaja, 'utf8').trim() : ''
+  const guardadaTailscale = guardada.startsWith('100.') ? guardada : ''
+  if (guardadaTailscale !== '') return guardadaTailscale
+
+  const pedido = opcion('caja')
+  try {
+    execFileSync('tailscale', ['--version'], { stdio: 'ignore' })
+  } catch {
+    console.error('No está Tailscale en esta máquina. Instálalo o usa --servidor http://IP:4780')
+    process.exit(1)
+  }
+  const estado = JSON.parse(execFileSync('tailscale', ['status', '--json'], { encoding: 'utf8' }))
+  const pares = Object.values(estado.Peer ?? {})
+  const el = pares.find((p) => {
+    const nombre = `${p.HostName ?? ''} ${p.DNSName ?? ''}`
+    return pedido === '' ? /caja/i.test(nombre) : nombre.toLowerCase().includes(pedido.toLowerCase())
+  })
+  if (!el) {
+    console.error(`No encontré una caja${pedido === '' ? '' : ` que se llame "${pedido}"`} en Tailscale.`)
+    console.error('Equipos que veo:', pares.map((p) => p.HostName).join(', ') || '(ninguno)')
+    console.error('Si el equipo tiene otro nombre: --caja NOMBRE   o   --servidor http://IP:4780')
+    process.exit(1)
+  }
+  const ip = (el.TailscaleIPs ?? []).find((x) => x.startsWith('100.')) ?? (el.TailscaleIPs ?? [])[0]
+  fs.mkdirSync(CARPETA, { recursive: true })
+  fs.writeFileSync(archivoCaja, `${ip}\n${el.HostName ?? ''}\n`)
+  return ip
+}
+
+const servidor = opcion('servidor') || `http://${ipDeLaCaja()}:4780`
+
+const llave = (() => {
+  if (!fs.existsSync(archivoLlave)) {
+    console.error(`No está la llave de administración en ${archivoLlave}`)
+    console.error('Se guarda sola al generar el primer código con --llave-admin.')
+    process.exit(1)
+  }
+  return fs.readFileSync(archivoLlave, 'utf8').trim()
+})()
+
+const ETAPAS = {
+  activa: 'al día, sin avisos',
+  cortesia: 'vencida, en cortesía (todavía se vende en las dos cajas)',
+  una_caja: 'vencida, solo cobra la caja principal',
+  bloqueada: 'suspendida, no cobra ninguna caja'
+}
+
+async function pedir(ruta, opciones = {}) {
+  const r = await fetch(`${servidor}/api/license${ruta}`, opciones)
+  const cuerpo = await r.json().catch(() => ({}))
+  if (!r.ok || cuerpo.ok !== true) {
+    console.error(`El servidor respondió ${r.status}: ${cuerpo.error ?? 'sin explicación'}`)
+    process.exit(1)
+  }
+  return cuerpo.data
+}
+
+app_licencia()
+
+async function app_licencia() {
+  const bloquear = tiene('bloquear')
+  const desbloquear = tiene('desbloquear')
+  console.log(`Caja 1 en ${servidor}`)
+
+  if (bloquear || desbloquear) {
+    const estado = await pedir('/lock', {
+      method: 'PUT',
+      headers: { 'x-fruty-admin': llave, 'content-type': 'application/json' },
+      body: JSON.stringify({ bloqueada: bloquear })
+    })
+    console.log(`\n${bloquear ? 'BLOQUEADA' : 'DESBLOQUEADA'}. Ahora está: ${ETAPAS[estado.stage]}`)
+    if (estado.mensaje) console.log(`Lo ve así: ${estado.mensaje}`)
+  } else {
+    const estado = await pedir('')
+    console.log(`\nEstado: ${ETAPAS[estado.stage]}`)
+    if (estado.cliente) console.log(`Negocio: ${estado.cliente}`)
+    if (estado.expira) console.log(`Vence: ${estado.expira}`)
+    if (estado.diasRestantes > 0 && estado.stage !== 'activa') {
+      console.log(`Días de cortesía que le quedan: ${estado.diasRestantes}`)
+    }
+    if (estado.mensaje) console.log(`Aviso en pantalla: ${estado.mensaje}`)
+  }
+}
