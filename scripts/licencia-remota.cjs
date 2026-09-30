@@ -7,6 +7,7 @@
  *   node scripts/licencia-remota.cjs               # en qué etapa está
  *   node scripts/licencia-remota.cjs --bloquear
  *   node scripts/licencia-remota.cjs --desbloquear
+ *   node scripts/licencia-remota.cjs --activar "FRUTY-..."   # renovar la licencia a distancia
  *   node scripts/licencia-remota.cjs --bloquear --caja caja1-pos
  *   node scripts/licencia-remota.cjs --estado --servidor http://192.168.1.78:4780
  *
@@ -68,11 +69,39 @@ const servidor = opcion('servidor') || `http://${ipDeLaCaja()}:4780`
 const hayLlave = fs.existsSync(archivoLlave)
 const llave = hayLlave ? fs.readFileSync(archivoLlave, 'utf8').trim() : ''
 
+const crypto = require('node:crypto')
+
 const ETAPAS = {
   activa: 'al día, sin avisos',
   cortesia: 'vencida, en cortesía (todavía se vende en las dos cajas)',
   una_caja: 'vencida, solo cobra la caja principal',
   bloqueada: 'suspendida, no cobra ninguna caja'
+}
+
+/**
+ * Lo que trae el código, para poder avisar si esa caja se quedó sin la llave de administración
+ * (que es lo que impide bloquearla después desde aquí).
+ */
+function contenidoDelCodigo(codigo) {
+  try {
+    const partes = String(codigo).trim().split('.')
+    if (partes.length < 2) return null
+    return JSON.parse(Buffer.from(partes[0].slice(6), 'base64url').toString('utf8'))
+  } catch {
+    return null
+  }
+}
+
+function hashDeLaLlave() {
+  return crypto.createHash('sha256').update(llave, 'utf8').digest('hex')
+}
+
+function leerDelTeclado() {
+  try {
+    return fs.readFileSync(0, 'utf8').trim()
+  } catch {
+    return ''
+  }
 }
 
 async function pedir(ruta, opciones = {}) {
@@ -105,9 +134,38 @@ app_licencia()
 async function app_licencia() {
   const bloquear = tiene('bloquear')
   const desbloquear = tiene('desbloquear')
+  const activar = tiene('activar')
   console.log(`Caja 1 en ${servidor}`)
 
-  if (bloquear || desbloquear) {
+  if (activar) {
+    const codigo = (opcion('activar') || '').trim() || leerDelTeclado()
+    if (codigo === '') {
+      console.error('No se pasó ningún código. Se usa así:  licencia --activar "FRUTY-..."')
+      process.exit(1)
+    }
+    const traigoLaLlave = contenidoDelCodigo(codigo)
+    if (traigoLaLlave === null) {
+      console.error('Ese código no se ve bien. Se copia en una sola línea, sin espacios ni comillas.')
+      process.exit(1)
+    }
+    const estado = await pedir('/activate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ codigo })
+    })
+    console.log(`\nACTIVADA. ${estado.cliente ?? 'Sin nombre'} hasta el ${estado.expira}`)
+    if (estado.permiteVender) console.log(`Sigue vendiendo: ${ETAPAS[estado.stage]}`)
+    if (traigoLaLlave.a === undefined) {
+      console.log('\nOJO: este código NO trae llave de administración.')
+      console.log('Esa caja no se podrá bloquear desde aquí con "licencia --bloquear".')
+      console.log('Genera otro código con --llave-admin y vuelve a activarlo en esa caja.')
+    } else if (llave !== '' && traigoLaLlave.a !== hashDeLaLlave()) {
+      console.log('\nOJO: este código trae una llave de administración que no es la de tu laptop.')
+      console.log('Revisa que ~/fruty-licencias/llave-admin.txt sea el bueno, o genera el código --llave-admin.')
+    } else {
+      console.log('Trae tu llave de administración: se puede bloquear desde aquí.')
+    }
+  } else if (bloquear || desbloquear) {
     if (llave === '') {
       console.error(`No está la llave de administración en ${archivoLlave}`)
       console.error('Se guarda sola al generar el primer código con --llave-admin.')

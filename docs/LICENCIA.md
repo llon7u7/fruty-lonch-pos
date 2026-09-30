@@ -88,9 +88,17 @@ tailscale status        # tiene que listar la caja
 
 ```bash
 node scripts/licencia-remota.cjs                  # en qué etapa está
+node scripts/licencia-remota.cjs --activar "FRUTY-..."  # le renuevas la licencia sin que toque nadie
 node scripts/licencia-remota.cjs --bloquear       # la apagas
 node scripts/licencia-remota.cjs --desbloquear    # la vuelves a prender
 ```
+
+O lo mismo con el atajo `licencia` (enlazado en `~/.bashrc`), que funciona desde cualquier carpeta:
+`licencia`, `licencia --activar "FRUTY-..."`, `licencia --bloquear`, `licencia --desbloquear`.
+
+`--activar` es lo que hace que el mes no dependa de que el cliente conteste: se pega el código y ya.
+Avisa si el código **no** trae llave de administración (esa caja se quedaría sin poder bloquearse
+desde afuera) o si trae una distinta a la de `llave-admin.txt`.
 
 El script hace todo solo:
 
