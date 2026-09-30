@@ -93,8 +93,10 @@ node scripts/licencia-remota.cjs --bloquear       # la apagas
 node scripts/licencia-remota.cjs --desbloquear    # la vuelves a prender
 ```
 
-O lo mismo con el atajo `licencia` (enlazado en `~/.bashrc`), que funciona desde cualquier carpeta:
-`licencia`, `licencia --activar "FRUTY-..."`, `licencia --bloquear`, `licencia --desbloquear`.
+O lo mismo con `licencia` (ejecutable en `~/bin/licencia`, ya en el PATH), que funciona desde
+cualquier carpeta y con cualquier consola: `licencia`, `licencia --activar "FRUTY-..."`,
+`licencia --bloquear`, `licencia --desbloquear`. No era un alias de bash (ese solo vivía en las
+consolas interactivas) sino un programa de verdad, para que no dé "command not found".
 
 `--activar` es lo que hace que el mes no dependa de que el cliente conteste: se pega el código y ya.
 Avisa si el código **no** trae llave de administración (esa caja se quedaría sin poder bloquearse
