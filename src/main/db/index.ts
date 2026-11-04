@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DIAS_PRUEBA, hoyLocalISO, sumarDias } from '../license'
-import { seedDemoData } from './seed'
+import { seedInitialData } from './seed'
 
 export type SqlValue = string | number | bigint | null | Uint8Array
 
@@ -164,7 +164,7 @@ export class Db {
   private seed(): void {
     const current = this.get<{ c: number }>('SELECT COUNT(*) AS c FROM categories')
     const count = current?.c ?? 0
-    if (count === 0) seedDemoData(this)
+    if (count === 0) seedInitialData(this)
   }
 }
 

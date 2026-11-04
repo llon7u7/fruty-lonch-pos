@@ -69,7 +69,7 @@ fruty-lonch-pos/
 │  │  ├─ settings.ts              # ajustes de la app (IVA, colores, impresora...)
 │  │  ├─ menu-theme.ts            # diseño fijo del menú público
 │  │  ├─ db/index.ts              # wrapper Db + SCHEMA (SQLite vía node:sqlite)
-│  │  ├─ db/seed.ts               # datos de demostración
+│  │  ├─ db/seed.ts               # menú inicial (lista de precios)
 │  │  └─ printer/index.ts         # PrinterService (stub; real en F3)
 │  ├─ preload/index.ts            # puente mínimal (versiones)
 │  └─ renderer/src/

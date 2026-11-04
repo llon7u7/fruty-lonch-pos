@@ -4,7 +4,7 @@ Motor: **SQLite** vía `node:sqlite` (integrado en Node/Electron 44). Un solo ar
 `fruty-pos.db` en `userData` (o `~/.fruty-lonch-pos` en modo standalone). Se activan
 `journal_mode=WAL` y `foreign_keys=ON`.
 
-El esquema vive en `src/main/db/index.ts` (`SCHEMA`). Los datos demo en `src/main/db/seed.ts`
+El esquema vive en `src/main/db/index.ts` (`SCHEMA`). El menú inicial (lista de precios real) en `src/main/db/seed.ts`
 (solo se siembran si la tabla `categories` está vacía).
 
 ## Diagrama de tablas

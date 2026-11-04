@@ -30,7 +30,7 @@ Electron (processo principal: src/main)
    ├─ server.ts     → Express + buildApp/startServer (rutas API acá o en api.ts)
    ├─ api.ts        → Router con todo el CRUD + menú diario + theme + printer
    ├─ hub.ts        → WsHub (WebSocket /ws, broadcast)
-   ├─ db/           → Db wrapper (node:sqlite), SCHEMA, seed de demostración
+   ├─ db/           → Db wrapper (node:sqlite), SCHEMA, menú inicial real
    ├─ settings.ts   → getSettings/setSetting (IVa, colores, impresora...)
    ├─ menu-theme.ts → el diseño del menú público, fijo en el código
    └─ printer/      → PrinterService (stub)
@@ -222,7 +222,7 @@ Rutas con parámetro (`:id`) nunca deben definirse antes que una fija tipo `reor
 | Servidor/API    | `src/main/server.ts`, `src/main/api.ts`                 |
 | WebSocket       | `src/main/hub.ts`                                       |
 | DB (wrappper)   | `src/main/db/index.ts` (SCHEMA aquí)                    |
-| Datos demo      | `src/main/db/seed.ts`                                   |
+| Menú inicial    | `src/main/db/seed.ts`                                   |
 | Config app      | `src/main/settings.ts`                                  |
 | Diseño del menú | `src/main/menu-theme.ts` |
 | Impresora       | `src/main/printer/index.ts`                             |
@@ -243,6 +243,11 @@ Rutas con parámetro (`:id`) nunca deben definirse antes que una fija tipo `reor
 ## Estado actual
 
 F0, F1 y F1b completas (cimientos + catálogo + menú diario + fotos/slides del menú público).
+
+El seed ya no es de demostración: una instalación nueva carga la lista de precios real (61
+productos en 9 categorías; Frutas, Postres y Bebidas quedan como venta inmediata y no van a
+cocina) y marca hoy y mañana el menú del día con los platillos cocinados, para poder vender desde
+el primer arranque. En bases ya existentes no cambia nada: el seed solo corre con `categories` vacía.
 **Lo que no está en el menú del día no es pedido**: papas, tiendita, hielo, bebidas (categorías con
 `is_daily_menu = 0` o la categoría `Bebidas`) se pagan y se entregan en el acto: el pedido nace
 `entregado` con `delivered_by = 'inmediato'` y no sale en ninguna pantalla de cocina. La regla está
