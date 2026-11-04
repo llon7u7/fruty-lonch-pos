@@ -145,7 +145,13 @@ async function app_licencia() {
     }
     const traigoLaLlave = contenidoDelCodigo(codigo)
     if (traigoLaLlave === null) {
-      console.error('Ese código no se ve bien. Se copia en una sola línea, sin espacios ni comillas.')
+      if (/\.\.\.|…/.test(codigo)) {
+        console.error('Ese código está cortado: se le ven los puntos suspensivos.')
+        console.error('El código completo son unos 140 caracteres en una sola línea.')
+        console.error('Cópialo entero desde donde lo imprimiste; no lo escribas a mano.')
+      } else {
+        console.error('Ese código no se ve bien. Se copia en una sola línea, sin espacios ni comillas.')
+      }
       process.exit(1)
     }
     const estado = await pedir('/activate', {
