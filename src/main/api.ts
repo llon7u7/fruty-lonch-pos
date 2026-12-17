@@ -37,6 +37,12 @@ interface SupplierPaymentRow {
   created_at: string
 }
 
+interface NotaSummaryRow {
+  label: string
+  count: number
+  total: number
+}
+
 function supplierPaymentsOfShift(db: Db, shiftId: number): SupplierPaymentRow[] {
   return db
     .all<{ id: number; supplier_id: number; supplier_name: string; method: string; amount: number; concept: string; created_at: string }>(
@@ -56,6 +62,24 @@ function supplierPaymentsOfShift(db: Db, shiftId: number): SupplierPaymentRow[] 
       concept: row.concept,
       created_at: row.created_at
     }))
+}
+
+function notaSummaryOfShift(db: Db, shiftId: number): NotaSummaryRow[] {
+  return db.all<NotaSummaryRow>(
+    `SELECT COALESCE(NULLIF(MIN(TRIM(o.nota_label) COLLATE NOCASE), ''), 'Sin referencia') AS label,
+            COUNT(DISTINCT o.id) AS count,
+            COALESCE(SUM(p.amount), 0) AS total
+       FROM payments p
+       JOIN orders o ON o.id = p.order_id
+      WHERE o.shift_id = ? AND o.status IN ${PAID_STATUSES} AND p.method = 'nota'
+      GROUP BY lower(trim(o.nota_label))
+      ORDER BY label COLLATE NOCASE`,
+    shiftId
+  ).map((row) => ({
+    label: row.label,
+    count: Number(row.count),
+    total: Number(row.total)
+  }))
 }
 
 function ok(res: Response, data: unknown): void {
@@ -353,6 +377,93 @@ function localDayStart(dateISO: string, dayOffset = 0): string {
   return new Date(y || 1970, (m || 1) - 1, (d || 1) + dayOffset).toISOString()
 }
 
+interface EmployeeIncidentPeriod {
+  id: number
+  start_date: string
+  end_date: string
+}
+
+interface EmployeeIncidentRow {
+  id: number
+  shift_id: number
+  period_id: number | null
+  work_date: string
+  employee_name: string
+  work_shift: string
+  incident: string
+  medical_expenses: number
+  vacation: number
+  comments: string
+  created_at: string
+}
+
+function tuesdayStart(dateISO: string): string {
+  const [year, month, day] = dateISO.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 5) % 7))
+  return date.toISOString().slice(0, 10)
+}
+
+function addDaysToISO(dateISO: string, days: number): string {
+  const [year, month, day] = dateISO.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day + days))
+  return date.toISOString().slice(0, 10)
+}
+
+function activeEmployeeIncidentPeriod(db: Db): EmployeeIncidentPeriod {
+  let period = db.get<EmployeeIncidentPeriod>(
+    'SELECT id, start_date, end_date FROM employee_incident_periods WHERE archived_at IS NULL ORDER BY start_date DESC LIMIT 1'
+  )
+  if (!period) {
+    const startDate = tuesdayStart(todayLocalISO())
+    const endDate = addDaysToISO(startDate, 6)
+    db.run(
+      `INSERT INTO employee_incident_periods (start_date, end_date) VALUES (?, ?)
+       ON CONFLICT(start_date) DO UPDATE SET end_date = excluded.end_date, archived_at = NULL`,
+      startDate,
+      endDate
+    )
+    period = db.get<EmployeeIncidentPeriod>(
+      'SELECT id, start_date, end_date FROM employee_incident_periods WHERE start_date = ?',
+      startDate
+    )
+  }
+  if (!period) throw new Error('No se pudo preparar el periodo de incidencias')
+  return { ...period, id: Number(period.id) }
+}
+
+function employeeIncidentsForPeriod(db: Db, period: EmployeeIncidentPeriod): EmployeeIncidentRow[] {
+  return db.all<EmployeeIncidentRow>(
+    `SELECT id, shift_id, period_id, work_date, employee_name, work_shift, incident, medical_expenses,
+            vacation, comments, created_at
+       FROM employee_incidents
+      WHERE period_id = ? OR (period_id IS NULL AND work_date BETWEEN ? AND ?)
+      ORDER BY work_date DESC, id DESC`,
+    period.id,
+    period.start_date,
+    period.end_date
+  ).map((row) => ({
+    ...row,
+    id: Number(row.id),
+    shift_id: Number(row.shift_id),
+    period_id: row.period_id === null ? null : Number(row.period_id),
+    medical_expenses: Number(row.medical_expenses),
+    vacation: Number(row.vacation)
+  }))
+}
+
+function employeeIncidentStats(db: Db, period: EmployeeIncidentPeriod): { count: number; lastId: number } {
+  const stats = db.get<{ count: number; last_id: number | null }>(
+    `SELECT COUNT(*) AS count, MAX(id) AS last_id
+       FROM employee_incidents
+      WHERE period_id = ? OR (period_id IS NULL AND work_date BETWEEN ? AND ?)`,
+    period.id,
+    period.start_date,
+    period.end_date
+  )
+  return { count: Number(stats?.count ?? 0), lastId: Number(stats?.last_id ?? 0) }
+}
+
 /**
  * Caja desde la que viene la llamada: cada equipo manda su nombre en `x-fruty-terminal` (lo tiene
  * en Ajustes). Si el nombre no existe en la base se ignora: es preferible un pedido sin cajón a
@@ -393,11 +504,15 @@ interface OrderOptionRow {
 interface PaymentRow {
   method: string
   amount: number
+  usd_amount: number | null
+  change_mxn: number | null
 }
 
 interface PaymentInput {
   method: string
   amount: number
+  usd_amount?: number
+  change_mxn?: number
 }
 
 interface OrderLineInput {
@@ -430,6 +545,7 @@ function orderSummary(db: Db, orderId: number): Record<string, unknown> {
     iva: number
     total: number
     notes: string
+    nota_label: string
     received: number
     shift_id: number | null
   }>('SELECT * FROM orders WHERE id = ?', orderId)
@@ -454,7 +570,11 @@ function orderSummary(db: Db, orderId: number): Record<string, unknown> {
           ...itemIds
         )
       : []
-  const payments = db.all<PaymentRow>('SELECT method, amount FROM payments WHERE order_id = ?', orderId)
+  const payments = db.all<PaymentRow>('SELECT method, amount, usd_amount, change_mxn FROM payments WHERE order_id = ?', orderId)
+  const cashPaid = payments.filter((payment) => payment.method === 'cash').reduce((sum, payment) => sum + payment.amount, 0)
+  const changeGiven = round2(
+    Math.max(order.received - cashPaid, 0) + payments.reduce((sum, payment) => sum + (payment.change_mxn ?? 0), 0)
+  )
   const optionsByItem = new Map<number, Array<{ name: string; price_delta: number }>>()
   for (const o of options) {
     const list = optionsByItem.get(o.order_item_id) ?? []
@@ -476,7 +596,9 @@ function orderSummary(db: Db, orderId: number): Record<string, unknown> {
     iva: order.iva,
     total: order.total,
     notes: order.notes,
+    nota_label: order.nota_label,
     received: order.received,
+    change_given: changeGiven,
     shift_id: order.shift_id,
     register_id: order.register_id,
     register_name: registerName(db, order.register_id),
@@ -606,9 +728,18 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Cuerpo inválido')
       return
     }
+    if (body.usd_exchange_rate !== undefined &&
+      (typeof body.usd_exchange_rate !== 'number' || !Number.isFinite(body.usd_exchange_rate) || body.usd_exchange_rate <= 0)) {
+      fail(res, 400, 'El tipo de cambio debe ser mayor que cero')
+      return
+    }
     for (const [key, value] of Object.entries(body)) {
       if (key === 'orders_complete_pin') {
         setCompletePin(db, value)
+        continue
+      }
+      if (key === 'usd_exchange_rate') {
+        setSetting(db, key, round2(value as number))
         continue
       }
       if (value !== undefined) setSetting(db, key, value)
@@ -1296,6 +1427,189 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     ok(res, db.get('SELECT id, opened_at, closed_at, cashier_name, opening_cash, closing_declared, status FROM shifts WHERE id = ?', Number(result.lastInsertRowid)))
   })
 
+  router.get('/employee-incidents/current', (_req, res) => {
+    const period = activeEmployeeIncidentPeriod(db)
+    ok(res, { period, incidents: employeeIncidentsForPeriod(db, period) })
+  })
+
+  router.post('/employee-incidents/export', (req, res) => {
+    const body = req.body as { period_id?: unknown; incident_count?: unknown; last_incident_id?: unknown }
+    const periodId = asInt(body?.period_id)
+    const incidentCount = asInt(body?.incident_count)
+    const lastIncidentId = body?.last_incident_id === null ? 0 : asInt(body?.last_incident_id)
+    if (periodId === null || periodId < 1 || incidentCount === null || incidentCount < 0 || lastIncidentId === null || lastIncidentId < 0) {
+      fail(res, 400, 'Los datos del periodo exportado no son válidos')
+      return
+    }
+
+    const period = activeEmployeeIncidentPeriod(db)
+    if (period.id !== periodId) {
+      fail(res, 409, 'El periodo cambió. Actualiza la pantalla antes de exportar')
+      return
+    }
+    const today = todayLocalISO()
+    if (today < period.end_date) {
+      fail(res, 409, 'El periodo se puede exportar el lunes o el martes de pago')
+      return
+    }
+
+    const stats = employeeIncidentStats(db, period)
+    if (stats.count !== incidentCount || stats.lastId !== lastIncidentId) {
+      fail(res, 409, 'Se agregaron incidencias durante la exportación. Actualiza la lista y vuelve a exportar')
+      return
+    }
+
+    const nextStart = addDaysToISO(period.end_date, 1)
+    const currentWeekStart = tuesdayStart(today)
+    const nextPeriodStart = nextStart > currentWeekStart ? nextStart : currentWeekStart
+    const nextPeriodEnd = addDaysToISO(nextPeriodStart, 6)
+    const existingPeriod = db.get<{ id: number; archived_at: string | null }>(
+      'SELECT id, archived_at FROM employee_incident_periods WHERE start_date = ?',
+      nextPeriodStart
+    )
+    if (existingPeriod && existingPeriod.archived_at === null) {
+      fail(res, 409, 'Ya existe un periodo activo para la siguiente semana')
+      return
+    }
+
+    const archivedAt = new Date().toISOString()
+    const result = db.withTransaction(() => {
+      db.run('UPDATE employee_incident_periods SET archived_at = ? WHERE id = ? AND archived_at IS NULL', archivedAt, period.id)
+      db.run(
+        `UPDATE employee_incidents SET period_id = ?
+          WHERE period_id IS NULL AND work_date BETWEEN ? AND ?`,
+        period.id,
+        period.start_date,
+        period.end_date
+      )
+      let nextId: number
+      if (existingPeriod) {
+        db.run(
+          'UPDATE employee_incident_periods SET end_date = ?, archived_at = NULL WHERE id = ?',
+          nextPeriodEnd,
+          Number(existingPeriod.id)
+        )
+        nextId = Number(existingPeriod.id)
+      } else {
+        nextId = Number(db.run(
+          'INSERT INTO employee_incident_periods (start_date, end_date) VALUES (?, ?)',
+          nextPeriodStart,
+          nextPeriodEnd
+        ).lastInsertRowid)
+      }
+      return { id: nextId, start_date: nextPeriodStart, end_date: nextPeriodEnd }
+    })
+    ok(res, result)
+  })
+
+  router.get('/employee-incidents', (req, res) => {
+    const all = req.query.all === '1'
+    const rows = db.all<{
+      id: number
+      shift_id: number
+      work_date: string
+      employee_name: string
+      work_shift: string
+      incident: string
+      medical_expenses: number
+      vacation: number
+      comments: string
+      created_at: string
+    }>(
+      `SELECT id, shift_id, work_date, employee_name, work_shift, incident, medical_expenses,
+              vacation, comments, created_at
+         FROM employee_incidents
+        ORDER BY work_date DESC, id DESC
+        ${all ? '' : 'LIMIT 100'}`
+    )
+    ok(res, rows.map((row) => ({
+      ...row,
+      id: Number(row.id),
+      shift_id: Number(row.shift_id),
+      medical_expenses: Number(row.medical_expenses),
+      vacation: Boolean(row.vacation)
+    })))
+  })
+
+  router.post('/employee-incidents', (req, res) => {
+    const body = req.body as {
+      date?: unknown
+      employee_name?: unknown
+      work_shift?: unknown
+      incident?: unknown
+      medical_expenses?: unknown
+      vacation?: unknown
+      comments?: unknown
+    }
+    const workDate = typeof body?.date === 'string' ? body.date.trim() : ''
+    const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(workDate) ? new Date(`${workDate}T00:00:00.000Z`) : null
+    const employeeName = typeof body?.employee_name === 'string' ? body.employee_name.trim() : ''
+    const workShift = typeof body?.work_shift === 'string' ? body.work_shift.trim() : ''
+    const incident = typeof body?.incident === 'string' ? body.incident.trim() : ''
+    const comments = typeof body?.comments === 'string' ? body.comments.trim() : ''
+    const expenseValue = body?.medical_expenses
+    const medicalExpenses = expenseValue === undefined || expenseValue === '' ? 0 : asNumOrNull(expenseValue)
+    const vacation = body?.vacation
+
+    if (!parsedDate || parsedDate.toISOString().slice(0, 10) !== workDate) {
+      fail(res, 400, 'La fecha no es válida')
+      return
+    }
+    if (!employeeName || employeeName.length > 120) {
+      fail(res, 400, 'Escribe el nombre del empleado (máximo 120 caracteres)')
+      return
+    }
+    if (!workShift || workShift.length > 80) {
+      fail(res, 400, 'Escribe el turno laboral (máximo 80 caracteres)')
+      return
+    }
+    if (!incident || incident.length > 500) {
+      fail(res, 400, 'Escribe la falta o incidencia (máximo 500 caracteres)')
+      return
+    }
+    if (medicalExpenses === null || medicalExpenses < 0) {
+      fail(res, 400, 'Los gastos médicos deben ser un monto válido no negativo')
+      return
+    }
+    if (typeof vacation !== 'boolean') {
+      fail(res, 400, 'Indica si corresponde a vacaciones')
+      return
+    }
+    if (comments.length > 1000) {
+      fail(res, 400, 'Los comentarios no pueden exceder 1000 caracteres')
+      return
+    }
+
+    const openShift = db.get<{ id: number }>("SELECT id FROM shifts WHERE status = 'open' ORDER BY id LIMIT 1")
+    if (!openShift) {
+      fail(res, 409, 'Abre un turno de caja antes de registrar incidencias')
+      return
+    }
+    const period = activeEmployeeIncidentPeriod(db)
+    if (workDate < period.start_date || workDate > period.end_date) {
+      fail(res, 400, `La fecha debe estar dentro del periodo ${period.start_date} al ${period.end_date}`)
+      return
+    }
+
+    const createdAt = new Date().toISOString()
+    const result = db.run(
+      `INSERT INTO employee_incidents
+        (shift_id, period_id, work_date, employee_name, work_shift, incident, medical_expenses, vacation, comments, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      Number(openShift.id),
+      period.id,
+      workDate,
+      employeeName,
+      workShift,
+      incident,
+      medicalExpenses,
+      vacation ? 1 : 0,
+      comments,
+      createdAt
+    )
+    ok(res, { id: Number(result.lastInsertRowid) })
+  })
+
   router.post('/shifts/:id/close', (req, res) => {
     const id = asInt(req.params.id)
     const declared = asNumOrNull((req.body as { closing_declared?: unknown })?.closing_declared)
@@ -1575,16 +1889,25 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 404, 'Turno no encontrado')
       return
     }
-    const byMethod = db.all(`SELECT p.method, COALESCE(SUM(p.amount), 0) AS total FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? AND o.status IN ${PAID_STATUSES} GROUP BY p.method`, shiftId)
+    const byMethod = db.all<{ method: string; total: number; usd_total: number; usd_change: number }>(`SELECT p.method, COALESCE(SUM(p.amount), 0) AS total, COALESCE(SUM(p.usd_amount), 0) AS usd_total, COALESCE(SUM(p.change_mxn), 0) AS usd_change FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? AND o.status IN ${PAID_STATUSES} GROUP BY p.method`, shiftId)
     const cashSales = (byMethod as Array<{ method: string; total: number }>).find((row) => row.method === 'cash')?.total ?? 0
+    const dollarPayment = byMethod.find((row) => row.method === 'dollar')
+    const dollarSales = dollarPayment?.total ?? 0
+    const dollarUsd = dollarPayment?.usd_total ?? 0
+    const dollarChange = dollarPayment?.usd_change ?? 0
     const supplierPayments = supplierPaymentsOfShift(db, shiftId)
+    const notaSummary = notaSummaryOfShift(db, shiftId)
     const cashOut = supplierPayments.filter((row) => row.method === 'cash').reduce((sum, row) => sum + row.amount, 0)
-    const expectedCash = round2(Number((shift as { opening_cash: number }).opening_cash) + cashSales - cashOut)
+    const expectedCash = round2(Number((shift as { opening_cash: number }).opening_cash) + cashSales + dollarSales - cashOut)
     const declared = (shift as { closing_declared: number | null }).closing_declared
     ok(res, {
       shift,
       byMethod,
+      notaSummary,
       cashSales,
+      dollarSales,
+      dollarUsd,
+      dollarChange,
       supplierPayments,
       cashOut,
       expectedCash,
@@ -1604,11 +1927,16 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 404, 'Turno no encontrado')
       return
     }
-    const byMethod = db.all<{ method: string; amount: number }>(`SELECT p.method, COALESCE(SUM(p.amount), 0) AS amount FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? AND o.status IN ${PAID_STATUSES} GROUP BY p.method`, id)
+    const byMethod = db.all<{ method: string; amount: number; usd_amount: number; usd_change: number }>(`SELECT p.method, COALESCE(SUM(p.amount), 0) AS amount, COALESCE(SUM(p.usd_amount), 0) AS usd_amount, COALESCE(SUM(p.change_mxn), 0) AS usd_change FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? AND o.status IN ${PAID_STATUSES} GROUP BY p.method`, id)
     const cashSales = byMethod.find((row) => row.method === 'cash')?.amount ?? 0
+    const dollarPayment = byMethod.find((row) => row.method === 'dollar')
+    const dollarSales = dollarPayment?.amount ?? 0
+    const dollarUsd = dollarPayment?.usd_amount ?? 0
+    const dollarChange = dollarPayment?.usd_change ?? 0
     const supplierPayments = supplierPaymentsOfShift(db, id)
+    const notaSummary = notaSummaryOfShift(db, id)
     const cashOut = supplierPayments.filter((row) => row.method === 'cash').reduce((sum, row) => sum + row.amount, 0)
-    const expectedCash = round2(Number(shift.opening_cash) + cashSales - cashOut)
+    const expectedCash = round2(Number(shift.opening_cash) + cashSales + dollarSales - cashOut)
     const settings = getSettings(db)
     const salesTotal = byMethod.reduce((sum, row) => sum + row.amount, 0)
     const ticket = buildTicket({
@@ -1624,12 +1952,16 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       total: salesTotal,
       received: 0,
       items: [],
-      payments: byMethod.map((row) => ({ method: row.method, amount: row.amount })),
+      payments: byMethod.map((row) => ({ method: row.method, amount: row.amount, usd_amount: row.usd_amount || null, change_mxn: row.usd_change || null })),
       kind: 'corte',
+      notaSummary,
       supplierPayments: supplierPayments.map((row) => ({ name: row.supplier_name, method: row.method, amount: row.amount, concept: row.concept })),
       cash: {
         opening: Number(shift.opening_cash),
         sales: cashSales,
+        dollarSales,
+        dollarUsd,
+        dollarChange,
         out: cashOut,
         expected: expectedCash,
         declared: shift.closing_declared === null ? null : Number(shift.closing_declared)
@@ -1645,6 +1977,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       payments?: unknown
       items?: unknown
       received?: unknown
+      nota_label?: unknown
       apply_iva?: unknown
     }
     if (!Array.isArray(body?.items) || body.items.length === 0) {
@@ -1778,19 +2111,23 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       })
     }
 
-    const allowedPayments = new Set(['cash', 'card', 'transfer', 'nota'])
+    const allowedPayments = new Set(['cash', 'card', 'transfer', 'nota', 'dollar'])
     const payments: PaymentInput[] = []
     for (const p of body.payments) {
       const method = typeof p.method === 'string' ? p.method : ''
       const amount = typeof p.amount === 'number' ? p.amount : NaN
-      if (!allowedPayments.has(method) || !Number.isFinite(amount) || amount < 0) {
+      if (!allowedPayments.has(method) || !Number.isFinite(amount) || amount < 0 || (method === 'dollar' && amount === 0)) {
         fail(res, 400, 'Método de pago o monto inválido')
         return
       }
-      payments.push({ method, amount: round2(amount) })
+      const roundedAmount = round2(amount)
+      payments.push(method === 'dollar'
+        ? { method, amount: round2(roundedAmount * settings.usd_exchange_rate), usd_amount: roundedAmount }
+        : { method, amount: roundedAmount })
     }
 
     const isNota = payments.some((p) => p.method === 'nota')
+    const notaLabel = typeof body?.nota_label === 'string' ? body.nota_label.trim() : ''
     if (isNota) {
       if (payments.length > 1) {
         fail(res, 400, 'El cobro por nota no se combina con otros métodos')
@@ -1799,6 +2136,14 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       const notaAmount = round2(settings.nota_amount)
       if (!(notaAmount > 0)) {
         fail(res, 400, 'Configura el precio de la nota en Ajustes')
+        return
+      }
+      if (notaLabel === '' || notaLabel.length > 80) {
+        fail(res, 400, 'Indica el comedor o referencia de la nota (máximo 80 caracteres)')
+        return
+      }
+      if (/[\u0000-\u001F\u007F]/.test(notaLabel)) {
+        fail(res, 400, 'La referencia de la nota no puede contener caracteres de control')
         return
       }
       payments[0] = { method: 'nota', amount: notaAmount }
@@ -1824,6 +2169,21 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       total = round2(subtotal + iva)
     }
 
+    const dollarPayments = payments.filter((payment) => payment.method === 'dollar')
+    if (dollarPayments.length > 1) {
+      fail(res, 400, 'Solo se permite un pago en dólares por pedido')
+      return
+    }
+    if (dollarPayments.length === 1) {
+      const dollarPayment = dollarPayments[0]
+      const otherTotal = payments
+        .filter((payment) => payment.method !== 'dollar')
+        .reduce((sum, payment) => sum + payment.amount, 0)
+      const appliedDollarMxn = Math.min(dollarPayment.amount, Math.max(total - otherTotal, 0))
+      dollarPayment.change_mxn = round2(dollarPayment.amount - appliedDollarMxn)
+      dollarPayment.amount = appliedDollarMxn
+    }
+
     const paid = payments.reduce((acc, p) => acc + p.amount, 0)
     const diff = round2(total - paid)
     if (Math.abs(diff) > 0.005) {
@@ -1843,7 +2203,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     const created = db.withTransaction(() => {
       const orderNumber = (db.get<{ m: number }>('SELECT COALESCE(MAX(order_number), 0) AS m FROM orders')?.m ?? 0) + 1
       const r = db.run(
-        'INSERT INTO orders (order_number, created_at, paid_at, status, subtotal, iva, total, notes, received, shift_id, register_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO orders (order_number, created_at, paid_at, status, subtotal, iva, total, notes, nota_label, received, shift_id, register_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         orderNumber,
         now,
         now,
@@ -1852,6 +2212,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
         iva,
         total,
         notes,
+        isNota ? notaLabel : '',
         received,
         openShift?.id ?? null,
         register?.id ?? null
@@ -1878,7 +2239,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
         }
       }
       for (const p of payments) {
-        db.run('INSERT INTO payments (order_id, method, amount) VALUES (?, ?, ?)', id, p.method, p.amount)
+        db.run('INSERT INTO payments (order_id, method, amount, usd_amount, change_mxn) VALUES (?, ?, ?, ?, ?)', id, p.method, p.amount, p.usd_amount ?? null, p.change_mxn ?? null)
       }
       return { id, orderNumber }
     })
@@ -2035,10 +2396,12 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
         reprint,
         created_at: summary.created_at as string,
         notes: summary.notes as string,
+        nota_label: summary.nota_label as string,
         subtotal: summary.subtotal as number,
         iva: summary.iva as number,
         total: summary.total as number,
         received: summary.received as number,
+        change: summary.change_given as number,
         items: summary.items as unknown as ReceiptItem[],
         payments,
         nota: isNota

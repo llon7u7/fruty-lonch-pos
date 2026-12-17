@@ -202,6 +202,8 @@ conectarse si no hay Tailscale. OJO: el
 + `POST /api/orders/:id/cancel` + `POST /api/orders/:id/complete` + `POST /api/orders/:id/deliver` +
 `POST /api/orders/:id/print` ·
 `GET /api/theme` · `POST /api/auth/login` · `GET|POST /api/shifts...` ·
+`GET/POST /api/employee-incidents` + `GET /api/employee-incidents/current` +
+`POST /api/employee-incidents/export` (incidencias semanales de personal) ·
 `GET/POST /api/suppliers` + `PUT/DELETE /api/suppliers/:id` + `GET /api/suppliers/:id/payments` +
 `POST /api/suppliers/:id/pay` + `DELETE /api/supplier-payments/:id` ·
 `GET /api/reports/summary|cash-cut` · `POST /api/printer/test` · `GET /api/info` · `/ws`
@@ -229,6 +231,7 @@ Rutas con parámetro (`:id`) nunca deben definirse antes que una fija tipo `reor
 | POS             | `src/renderer/src/pos/POSApp.tsx`                       |
 | Pedidos (caja)  | `src/renderer/src/pos/orders/OrdersScreen.tsx`         |
 | Proveedores     | `src/renderer/src/pos/suppliers/SuppliersScreen.tsx`    |
+| Incidencias de personal | `src/renderer/src/pos/shifts/ShiftScreen.tsx`, `src/main/api.ts` |
 | Licencia (API)  | `src/main/license.ts`, `src/main/api.ts` (`/api/license*`) |
 | Aviso licencia  | `src/renderer/src/pos/components/LicenciaAviso.tsx` + `shared/licencia.ts` |
 | Catálogo        | `src/renderer/src/pos/catalog/CatalogScreen.tsx`        |

@@ -1766,6 +1766,25 @@ body {
 }
 .pos-status.is-off i { background: var(--brand-red); animation: none; }
 
+.pos-settings-button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0.15rem 0 rgba(104, 64, 39, 0.14);
+  color: #684027;
+  font-size: 1.45rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+.pos-settings-button:hover { background: #f3efe9; }
+.pos-settings-button[aria-current='page'] { background: var(--brand-green); color: #fff; }
+.pos-settings-button:active { transform: scale(0.94); }
+
 .pos-caja {
   padding: 0.4rem 0.9rem;
   border-radius: 999px;
@@ -1804,6 +1823,7 @@ body {
 .pos-tab.is-active { background: var(--brand-green); color: #fff; box-shadow: 0 0.2rem 0 #0d4a28; }
 .pos-tab:active { transform: translateY(0.12rem); }
 .pos-tab:focus-visible,
+.pos-settings-button:focus-visible,
 .pos-pay:focus-visible,
 .pos-modal-close:focus-visible { outline: 0.18rem solid var(--brand-yellow); outline-offset: 0.15rem; }
 

@@ -17,7 +17,7 @@ interface Report {
   }
 }
 
-const methodName: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', nota: 'Nota (comedor)' }
+const methodName: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', nota: 'Nota (comedor)', dollar: 'Dólares convertidos a MXN' }
 
 export default function ReportsScreen({ onNotice }: { onNotice: (message: string) => void }): React.JSX.Element {
   const [from, setFrom] = useState(todayISO())

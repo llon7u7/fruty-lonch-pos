@@ -4,7 +4,14 @@ release/
 dist/
 *.log
 .env
+.env.*
+!.env.example
 .DS_Store
 *.tsbuildinfo
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
 fruty-licencias/
 licencias/

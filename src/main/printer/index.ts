@@ -19,6 +19,7 @@ export interface TicketTotals {
 export interface TicketPayment {
   method: string
   amount: number
+  usd_amount?: number | null
 }
 
 export interface TicketData {
@@ -75,11 +76,14 @@ export interface ReceiptData {
   iva: number
   total: number
   received: number
+  change?: number
   items: ReceiptItem[]
   payments: TicketPayment[]
   nota?: boolean
+  nota_label?: string
   kind?: 'venta' | 'corte'
-  cash?: { opening: number; sales: number; out?: number; expected: number; declared: number | null }
+  cash?: { opening: number; sales: number; dollarSales?: number; dollarUsd?: number; dollarChange?: number; out?: number; expected: number; declared: number | null }
+  notaSummary?: Array<{ label: string; count: number; total: number }>
   supplierPayments?: Array<{ name: string; method: string; amount: number; concept?: string }>
 }
 
@@ -87,7 +91,8 @@ const METHOD_LABELS: Record<string, string> = {
   cash: 'Efectivo',
   card: 'Tarjeta',
   transfer: 'Transferencia',
-  nota: 'Nota (comedor)'
+  nota: 'Nota (comedor)',
+  dollar: 'Dólares (MXN)'
 }
 
 const CP437: Record<string, string> = {
@@ -114,6 +119,10 @@ function money(n: number): string {
   const [int, dec] = fixed.split('.')
   const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `$${grouped}.${dec}`
+}
+
+function dollars(n: number): string {
+  return `US${money(n)}`
 }
 
 function round2(n: number): number {
@@ -211,6 +220,7 @@ export function buildTicket(data: ReceiptData, widthMM: number): TicketData {
   lines.push({ text: separator(cols) })
 
   if (data.nota) {
+    if (data.nota_label) lines.push({ text: `Comedor: ${data.nota_label}`, center: true })
     lines.push({ text: data.footer ?? '¡Gracias por su consumo!', center: true, bold: true })
     lines.push({ text: '' })
     return {
@@ -252,6 +262,16 @@ export function buildTicket(data: ReceiptData, widthMM: number): TicketData {
     lines.push({ text: separator(cols) })
     for (const p of data.payments) {
       lines.push({ text: `${METHOD_LABELS[p.method] ?? p.method}:`.padEnd(cols, ' ') + money(p.amount) })
+          if (p.usd_amount !== undefined && p.usd_amount !== null) {
+            moneyRow('Recibido en USD:', dollars(p.usd_amount))
+          }
+    }
+  }
+  if (data.notaSummary && data.notaSummary.length > 0) {
+    lines.push({ text: separator(cols) })
+    lines.push({ text: 'Boletos por comedor', center: true, bold: true })
+    for (const entry of data.notaSummary) {
+      moneyRow(`${entry.label} (${entry.count} boletos):`, money(entry.total))
     }
   }
   if (data.supplierPayments && data.supplierPayments.length > 0) {
@@ -266,6 +286,10 @@ export function buildTicket(data: ReceiptData, widthMM: number): TicketData {
     lines.push({ text: separator(cols) })
     moneyRow('Efectivo inicial:', money(data.cash.opening))
     moneyRow('Efectivo en ventas:', money(data.cash.sales))
+    if (data.cash.dollarUsd) {
+      moneyRow(`Dólares (${dollars(data.cash.dollarUsd)}):`, money(data.cash.dollarSales ?? 0))
+    }
+    if (data.cash.dollarChange) moneyRow('Cambio de dólar (MXN):', money(data.cash.dollarChange))
     if (data.cash.out) moneyRow('Pagos a proveedores:', `-${money(data.cash.out)}`)
     moneyRow('Efectivo esperado:', money(data.cash.expected))
     if (data.cash.declared !== null) {
@@ -273,10 +297,10 @@ export function buildTicket(data: ReceiptData, widthMM: number): TicketData {
       const diff = round2(data.cash.declared - data.cash.expected)
       moneyRow('Diferencia:', `${diff > 0 ? '+' : ''}${money(diff)}`)
     }
-  } else if (data.received > 0) {
-    const change = Math.max(data.received - data.total, 0)
-    moneyRow('Efectivo recibido:', money(data.received))
-    moneyRow('Cambio:', money(change))
+  } else if (data.received > 0 || (data.change ?? 0) > 0) {
+    if (data.received > 0) moneyRow('Efectivo recibido:', money(data.received))
+    const change = data.change ?? Math.max(data.received - data.total, 0)
+    if (change > 0) moneyRow('Cambio en MXN:', money(change))
   }
 
   if (data.notes) {
@@ -297,7 +321,7 @@ export function buildTicket(data: ReceiptData, widthMM: number): TicketData {
       iva: data.iva,
       total: data.total,
       received: data.received,
-      change: data.received > 0 ? Math.max(data.received - data.total, 0) : 0
+      change: data.change ?? (data.received > 0 ? Math.max(data.received - data.total, 0) : 0)
     },
     payments: data.payments,
     notes: data.notes,
@@ -315,7 +339,7 @@ export function renderESCPOS(ticket: TicketData, widthMM: number): Buffer {
   cmd(0x1b, 0x40)
   feed(1)
   for (const rawLine of ticket.lines) {
-    const wrapped = wrap(stripAccents(rawLine.text), cols)
+    const wrapped = wrap(stripAccents(rawLine.text).replace(/[\u0000-\u001F\u007F]/g, ' '), cols)
     for (const part of wrapped) {
       const line = align(part, cols, rawLine.center ?? false)
       const ready = cp437(line)

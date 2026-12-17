@@ -16,7 +16,7 @@ import SettingsScreen from './settings/SettingsScreen'
 import SuppliersScreen from './suppliers/SuppliersScreen'
 import logoUrl from '../../../brand/Logo_Fruty.svg'
 
-const NAV_ITEMS = ['Venta', 'Pedidos', 'Catálogo', 'Menú del día', 'Turnos', 'Proveedores', 'Reportes', 'Ajustes']
+const NAV_ITEMS = ['Venta', 'Pedidos', 'Catálogo', 'Menú del día', 'Turnos', 'Proveedores', 'Reportes']
 
 export default function POSApp(): React.JSX.Element {
   aplicarEscalaGuardada()
@@ -109,6 +109,16 @@ export default function POSApp(): React.JSX.Element {
             <i />
             {connected ? 'Servidor conectado' : 'Sin servidor'}
           </div>
+          <button
+            type="button"
+            className="pos-settings-button"
+            onClick={() => onNav('Ajustes')}
+            aria-label="Ajustes"
+            aria-current={active === 'Ajustes' ? 'page' : undefined}
+            title="Ajustes"
+          >
+            <span aria-hidden="true">⚙</span>
+          </button>
         </div>
       </header>
 

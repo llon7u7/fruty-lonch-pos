@@ -41,6 +41,9 @@ export class Db {
     if (!cols.some((c) => c.name === 'received')) {
       this.exec('ALTER TABLE orders ADD COLUMN received REAL NOT NULL DEFAULT 0')
     }
+    if (!cols.some((c) => c.name === 'nota_label')) {
+      this.exec("ALTER TABLE orders ADD COLUMN nota_label TEXT NOT NULL DEFAULT ''")
+    }
     if (!cols.some((c) => c.name === 'completed_at')) {
       this.exec('ALTER TABLE orders ADD COLUMN completed_at TEXT')
       this.exec('ALTER TABLE orders ADD COLUMN completed_by TEXT')
@@ -62,6 +65,18 @@ export class Db {
       this.exec('ALTER TABLE orders ADD COLUMN printed_at TEXT')
       this.exec('ALTER TABLE orders ADD COLUMN print_count INTEGER NOT NULL DEFAULT 0')
     }
+    const paymentCols = this.all<{ name: string }>('PRAGMA table_info(payments)')
+    if (!paymentCols.some((c) => c.name === 'usd_amount')) {
+      this.exec('ALTER TABLE payments ADD COLUMN usd_amount REAL')
+    }
+    if (!paymentCols.some((c) => c.name === 'change_mxn')) {
+      this.exec('ALTER TABLE payments ADD COLUMN change_mxn REAL')
+    }
+    const incidentCols = this.all<{ name: string }>('PRAGMA table_info(employee_incidents)')
+    if (!incidentCols.some((c) => c.name === 'period_id')) {
+      this.exec('ALTER TABLE employee_incidents ADD COLUMN period_id INTEGER REFERENCES employee_incident_periods(id)')
+    }
+    this.exec('CREATE INDEX IF NOT EXISTS idx_employee_incidents_period ON employee_incidents (period_id)')
     this.exec('CREATE INDEX IF NOT EXISTS idx_orders_register ON orders (register_id)')
     // Cajas: la base es la lista de puntos de venta (caja 1, caja 2...). Cada equipo elige la
     // suya en la pantalla "¿qué caja eres?" y la manda en cada llamada para que el pedido quede
@@ -233,6 +248,28 @@ CREATE TABLE IF NOT EXISTS shifts (
   closing_declared REAL,
   status           TEXT NOT NULL DEFAULT 'open'
 );
+
+CREATE TABLE IF NOT EXISTS employee_incident_periods (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  start_date  TEXT NOT NULL UNIQUE,
+  end_date    TEXT NOT NULL,
+  archived_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS employee_incidents (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  shift_id         INTEGER NOT NULL REFERENCES shifts(id),
+  period_id        INTEGER REFERENCES employee_incident_periods(id),
+  work_date        TEXT NOT NULL,
+  employee_name    TEXT NOT NULL,
+  work_shift       TEXT NOT NULL,
+  incident         TEXT NOT NULL,
+  medical_expenses REAL NOT NULL DEFAULT 0,
+  vacation         INTEGER NOT NULL DEFAULT 0,
+  comments         TEXT NOT NULL DEFAULT '',
+  created_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_employee_incidents_work_date ON employee_incidents (work_date DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS orders (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -99,6 +99,10 @@ Modelo confirmado por el cliente: **3nStar RPT006S**, térmica 80 mm, conectada 
       terminado ya no lo borra del turno/corte (antes el efectivo se caía a 0 al terminarlo).
       Cancelados sí se excluyen. Métrica "Efectivo en ventas" en Turnos y ticket de corte propio
       (ventas del turno, inicial + ventas = esperado, declarado y diferencia; sin "cambio").
+- [x] Incidencias de personal desde Turnos: fecha, empleado, turno laboral, falta/incidencia,
+      gastos médicos, vacaciones y comentarios; ligadas al turno de caja activo y con registros
+      recientes consultables. Periodos semanales martes–lunes; se exportan lunes o martes, y se
+      archivan sin borrar los datos antes de iniciar el siguiente periodo.
 
 ## F5b — Proveedores y pagos a proveedores ✅
 

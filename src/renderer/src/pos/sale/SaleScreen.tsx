@@ -141,7 +141,7 @@ export default function SaleScreen(props: {
   const iva = applyIva ? Math.round(subtotal * ivaRate * 100) / 100 : 0
   const total = Math.round((subtotal + iva) * 100) / 100
 
-  const placeOrder = async (payments: OrderPayment[], received = 0): Promise<OrderSummary> => {
+  const placeOrder = async (payments: OrderPayment[], received = 0, notaLabel = ''): Promise<OrderSummary> => {
     const lines: CreateOrderLine[] = cart.map((l) => ({
       product_id: l.product_id,
       qty: l.qty,
@@ -152,6 +152,7 @@ export default function SaleScreen(props: {
       items: lines,
       payments,
       received,
+      nota_label: notaLabel,
       apply_iva: applyIva
     })
     if (settings?.printer?.enabled) {
@@ -352,10 +353,11 @@ export default function SaleScreen(props: {
           total={total}
           currency={currency}
           notaAmount={settings?.nota_amount ?? 0}
+          usdExchangeRate={settings?.usd_exchange_rate ?? 18}
           onCancel={() => setPaying(false)}
-          onConfirm={async (payments, cashReceived) => {
+          onConfirm={async (payments, cashReceived, notaLabel) => {
             try {
-              const order = await placeOrder(payments, cashReceived)
+              const order = await placeOrder(payments, cashReceived, notaLabel)
               const paidBy = payments.map((p) => p.method).join(' + ')
               const destino = order.kitchen ? 'a cocina' : 'entrega inmediata'
               onNotice(`Pedido #${order.order_number} cobrado por ${fmtMoney(order.total, currency)} (${paidBy}) · ${destino}`)

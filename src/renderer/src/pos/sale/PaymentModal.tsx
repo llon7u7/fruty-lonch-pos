@@ -7,7 +7,8 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
   cash: 'Efectivo',
   card: 'Tarjeta',
   transfer: 'Transferencia',
-  nota: 'Nota'
+  nota: 'Nota',
+  dollar: 'Dólares (USD)'
 }
 
 const BILLS = [20, 50, 100, 200, 500]
@@ -16,28 +17,34 @@ export default function PaymentModal(props: {
   total: number
   currency: string
   notaAmount: number
+  usdExchangeRate: number
   onCancel: () => void
-  onConfirm: (payments: OrderPayment[], received: number) => void
+  onConfirm: (payments: OrderPayment[], received: number, notaLabel?: string) => void
 }): React.JSX.Element {
-  const { total, currency, notaAmount, onCancel, onConfirm } = props
+  const { total, currency, notaAmount, usdExchangeRate, onCancel, onConfirm } = props
   const [enabled, setEnabled] = useState<Record<PaymentMethod, boolean>>({
     cash: true,
     card: false,
     transfer: false,
-    nota: false
+    nota: false,
+    dollar: false
   })
   const [cardAmount, setCardAmount] = useState(0)
   const [transferAmount, setTransferAmount] = useState(0)
   const [cashReceived, setCashReceived] = useState(0)
+  const [dollarAmount, setDollarAmount] = useState(0)
+  const [notaLabel, setNotaLabel] = useState('')
 
-  const nonCash = (enabled.card ? cardAmount : 0) + (enabled.transfer ? transferAmount : 0)
+  const dollarAmountMxn = Math.round(dollarAmount * usdExchangeRate * 100) / 100
+  const fixedNonCash = (enabled.card ? cardAmount : 0) + (enabled.transfer ? transferAmount : 0)
+  const nonCash = fixedNonCash + (enabled.dollar ? dollarAmountMxn : 0)
   const remaining = total - nonCash
-  const change = enabled.cash ? cashReceived - Math.max(remaining, 0) : 0
-  const overshoot = nonCash > total + 0.005
+  const change = Math.max(nonCash + (enabled.cash ? cashReceived : 0) - total, 0)
+  const overshoot = fixedNonCash > total + 0.005
   const cashEnough = cashReceived + 0.005 >= Math.max(remaining, 0)
   const canConfirm = enabled.nota
-    ? notaAmount > 0
-    : !overshoot && (enabled.cash ? cashEnough : Math.abs(nonCash - total) <= 0.005)
+    ? notaAmount > 0 && notaLabel.trim() !== ''
+    : !overshoot && (enabled.cash ? cashEnough : nonCash + 0.005 >= total)
   const chargeLabel = enabled.nota ? notaAmount : total
 
   const summary = useMemo(() => {
@@ -50,16 +57,18 @@ export default function PaymentModal(props: {
     if (enabled.card && cardAmount > 0.001) list.push({ method: 'card', amount: Math.round(cardAmount * 100) / 100 })
     if (enabled.transfer && transferAmount > 0.001)
       list.push({ method: 'transfer', amount: Math.round(transferAmount * 100) / 100 })
+    if (enabled.dollar && dollarAmount > 0.001)
+      list.push({ method: 'dollar', amount: Math.round(dollarAmount * 100) / 100 })
     return list
-  }, [enabled, cashReceived, cardAmount, transferAmount, remaining, notaAmount])
+  }, [enabled, cashReceived, cardAmount, transferAmount, dollarAmount, remaining, notaAmount])
 
   const toggle = (m: PaymentMethod): void => {
     const turningOn = !enabled[m]
     if (m === 'nota') {
       setEnabled(
         turningOn
-          ? { cash: false, card: false, transfer: false, nota: true }
-          : { cash: true, card: false, transfer: false, nota: false }
+          ? { cash: false, card: false, transfer: false, nota: true, dollar: false }
+          : { cash: true, card: false, transfer: false, nota: false, dollar: false }
       )
       if (turningOn) setCashReceived(0)
       return
@@ -69,6 +78,7 @@ export default function PaymentModal(props: {
     if (!turningOn) {
       if (m === 'card') setCardAmount(0)
       if (m === 'transfer') setTransferAmount(0)
+      if (m === 'dollar') setDollarAmount(0)
     }
     setEnabled(next)
   }
@@ -123,7 +133,19 @@ export default function PaymentModal(props: {
               </div>
             )}
             {enabled[m] && m === 'nota' && (
-              <div className="mt-2 space-y-1 text-sm">
+              <div className="mt-2 space-y-2 text-sm">
+                <label className="block font-semibold text-zinc-700">
+                  Comedor o referencia
+                  <input
+                    type="text"
+                    value={notaLabel}
+                    onChange={(event) => setNotaLabel(event.target.value)}
+                    maxLength={80}
+                    placeholder="Ej. Menzies"
+                    autoComplete="off"
+                    className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2 font-normal focus:border-emerald-600 focus:outline-none"
+                  />
+                </label>
                 <p className="text-zinc-600">
                   Se cobra <strong>{fmtMoney(notaAmount, currency)}</strong> sin importar lo consumido.
                 </p>
@@ -136,7 +158,33 @@ export default function PaymentModal(props: {
                 )}
               </div>
             )}
-            {enabled[m] && m !== 'cash' && m !== 'nota' && (
+            {enabled[m] && m === 'dollar' && (
+              <div className="mt-2 space-y-1">
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="Monto recibido en USD"
+                  value={dollarAmount || ''}
+                  onChange={(event) => {
+                    const value = Number(event.target.value)
+                    setDollarAmount(Number.isFinite(value) && value > 0 ? value : 0)
+                  }}
+                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                />
+                <p className="text-xs text-zinc-600">
+                  Tipo de cambio: <strong>{fmtMoney(usdExchangeRate, currency)} por USD</strong>
+                  {' · '}
+                  Equivale a <strong>{fmtMoney(dollarAmountMxn, currency)} MXN</strong>
+                </p>
+                {change > 0 && (
+                  <p className="text-xs font-semibold text-emerald-800">
+                    Cambio en pesos mexicanos: {fmtMoney(change, currency)}
+                  </p>
+                )}
+              </div>
+            )}
+            {enabled[m] && m !== 'cash' && m !== 'nota' && m !== 'dollar' && (
               <input
                 type="number"
                 min={0}
@@ -157,7 +205,7 @@ export default function PaymentModal(props: {
       </div>
 
       <button
-        onClick={() => onConfirm(summary, enabled.nota ? 0 : cashReceived)}
+        onClick={() => onConfirm(summary, enabled.nota ? 0 : cashReceived, enabled.nota ? notaLabel.trim() : undefined)}
         disabled={!canConfirm || summary.length === 0}
         className="pos-pay mt-4"
       >
@@ -165,11 +213,13 @@ export default function PaymentModal(props: {
           ? `Cobrar nota ${fmtMoney(notaAmount, currency)}`
           : enabled.cash && remaining > 0
             ? `Cobrar ${fmtMoney(Math.max(remaining, 0), currency)}`
-            : 'Confirmar pago'}
+            : change > 0
+              ? `Confirmar pago · Cambio ${fmtMoney(change, currency)}`
+              : 'Confirmar pago'}
       </button>
-      {enabled.cash && remaining <= -0.005 && (
+      {overshoot && (
         <p className="mt-2 text-center text-xs text-amber-600">
-          Los métodos exactos cubren más del total; revisa los montos.
+          Tarjeta y transferencia superan el total; revisa los montos.
         </p>
       )}
       <button onClick={onCancel} className="mt-2 w-full rounded-lg py-2 text-sm font-medium text-zinc-500 hover:bg-zinc-100">

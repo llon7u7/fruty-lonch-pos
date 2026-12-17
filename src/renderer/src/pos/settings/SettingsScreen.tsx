@@ -42,6 +42,7 @@ export default function SettingsScreen(props: {
   const [completePin, setCompletePin] = useState('')
   const [completePinPuesto, setCompletePinPuesto] = useState(false)
   const [notaAmount, setNotaAmount] = useState('80')
+  const [usdExchangeRate, setUsdExchangeRate] = useState('18')
   const [escalaFuente, setEscalaFuente] = useState(1.1)
   const [escalaBotones, setEscalaBotones] = useState(1.15)
   const [legalName, setLegalName] = useState('')
@@ -100,6 +101,7 @@ export default function SettingsScreen(props: {
           setEscalaBotones(s.ui_button_scale > 0 ? s.ui_button_scale : 1.15)
           void loadIp()
           setNotaAmount(String(s.nota_amount ?? 80))
+          setUsdExchangeRate(String(s.usd_exchange_rate > 0 ? s.usd_exchange_rate : 18))
           setLegalName(s.legal_name ?? '')
           setRfc(s.rfc ?? '')
         }
@@ -130,7 +132,8 @@ export default function SettingsScreen(props: {
         ui_button_scale: escalaBotones,
         legal_name: legalName.trim(),
         rfc: rfc.trim().toUpperCase(),
-        nota_amount: Number(notaAmount) > 0 ? Number(notaAmount) : 0
+        nota_amount: Number(notaAmount) > 0 ? Number(notaAmount) : 0,
+        usd_exchange_rate: Number(usdExchangeRate)
       })
       onNotice('Ajustes guardados')
     } catch (err) {
@@ -440,6 +443,18 @@ export default function SettingsScreen(props: {
                 Precio fijo para el personal que come con cargo (empleados del aeropuerto, etc.): se cobra
                 este monto sin importar lo que consuma y el ticket se imprime sin importes.
               </p>
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-semibold text-zinc-700">Tipo de cambio del dólar (MXN por USD)</label>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={usdExchangeRate}
+                onChange={(e) => setUsdExchangeRate(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-emerald-800 focus:outline-none"
+              />
+              <p className="mt-1 text-xs text-zinc-400">Se usa para convertir los dólares recibidos a pesos mexicanos en ventas y cortes.</p>
             </div>
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-zinc-200 px-4 py-3">
               <span className="text-sm font-semibold text-zinc-700">Aviso sonoro en pantalla de pedidos</span>

@@ -16,6 +16,7 @@ categories 1──* products 1──* daily_menu (sell_date, price_override)
 
 shifts 1──* orders 1──* order_items 1──* order_item_options
                   └──* payments (method: cash|card|transfer|nota)
+      └──* employee_incidents *──1 employee_incident_periods
 
 terminals (cajas) 1──* orders          users (personal, PIN con hash, admin|cajero)
 
@@ -31,14 +32,18 @@ Configuración llave→valor (el valor es JSON). Se lee con `getSettings()` en `
 | key | descripción | default |
 |---|---|---|
 | `brand_name` | nombre del negocio | Fruty Lonch |
-| `legal_name` | razón social, **primera línea del ticket** | Francisco Morales Figueroa |
-| `rfc` | RFC, se imprime debajo de la razón social | MOFF630819L53 |
+| `legal_name` | razón social, **primera línea del ticket** | vacío; configurar en Ajustes |
+| `rfc` | RFC, se imprime debajo de la razón social | vacío; configurar en Ajustes |
 | `slogan` | lema | Comida fresca y rápida |
 | `iva_rate` | tasa de IVA (0.16) | 0.16 |
 | `currency` | moneda (ISO) | MXN |
 | `printer` | `{enabled, interface, vendor, widthMM}` | deshabilitado |
 | `nota_amount` | precio fijo del cobro por nota (comedor) | 80 |
+| `usd_exchange_rate` | tipo de cambio MXN por USD para nuevas ventas | 18 |
 | `ui_font_scale` / `ui_button_scale` | accesibilidad: letra (1 / 1.15 / 1.3) y botones (1 / 1.25 / 1.5), multiplicadores | 1.1 / 1.15 |
+
+En instalaciones nuevas, `legal_name` y `rfc` empiezan vacíos por privacidad; configúralos en
+Ajustes antes de imprimir tickets que deban incluir esos datos.
 
 ## 2. categories
 
@@ -86,8 +91,23 @@ Qué se vende cada día y a qué precio.
 | closing_declared | efectivo declarado al cerrar |
 | status | `open` / `closed` |
 
-Corte de caja = comparar lo esperado (`payments` por `cash/…`) + `opening_cash` contra
-`closing_declared` → variación (diferencia) → ticket impreso (F3/F5).
+En el corte, `opening_cash` se incluye en el efectivo esperado. Este se calcula con el efectivo
+inicial + ventas en efectivo + dólares aplicados convertidos a MXN - pagos a proveedores en
+efectivo, y se compara contra `closing_declared`.
+
+## 6b. employee_incidents (incidencias de personal)
+
+Cada registro guarda la fecha, nombre del empleado, turno laboral, falta o incidencia, gastos
+médicos en MXN, indicador de vacaciones y comentarios. Se captura desde Turnos mientras hay un
+turno de caja abierto y queda asociado a ese turno (`shift_id`) y a un periodo de nómina.
+
+Los periodos son de martes a lunes. La exportación semanal incluye solo el periodo visible y se
+puede hacer el lunes o martes; al exportarlo, se archiva (sin borrar sus registros) y se crea el
+siguiente periodo. La lista vuelve a quedar vacía para capturar la nueva semana. El archivo
+descargado conserva los datos exportados.
+
+`employee_incident_periods`: `start_date`, `end_date` y `archived_at`. `employee_incidents.period_id`
+identifica la semana; las fechas se validan para que no se guarden incidencias fuera de ese rango.
 
 ## 7. orders / payments
 
@@ -99,10 +119,13 @@ Corte de caja = comparar lo esperado (`payments` por `cash/…`) + `opening_cash
 | subtotal / iva / total | IVA = `subtotal * iva_rate` capturado a la hora de cobrar |
 | shift_id | turno al que pertenece |
 | register_id | caja que cobró (terminals). Lo manda el cliente en `x-fruty-terminal` |
+| nota_label | comedor o referencia del cobro por nota (máximo 80 caracteres) |
 | printed_at / print_count | una sola impresión normal; las reimpresiones se cuentan aparte |
 
-`payments`: un pedido puede tener **varios** pagos (efectivo + tarjeta + transferencia).
-`method` ∈ `cash` | `card` | `transfer` | `nota`.
+`payments`: un pedido puede tener **varios** pagos (efectivo + tarjeta + transferencia + dólares).
+`method` ∈ `cash` | `card` | `transfer` | `nota` | `dollar`. `amount` se guarda en MXN; para
+`dollar`, `usd_amount` conserva los USD recibidos. `usd_exchange_rate` (MXN por USD, editable en
+Ajustes) se aplica al cobro; cambiarla afecta únicamente las ventas nuevas.
 
 | completed_at / completed_by | lo marca la cocina en `/completar` (pide PIN) |
 | delivered_at / delivered_by | lo marca la caja en la pestaña **Pedidos** del POS |
@@ -168,6 +191,7 @@ presumía entregado). Es idempotente: si no quedan filas con el valor viejo, no 
   del precio si está activo) y `received` = 0 (nada de efectivo ni cambio);
 - **no** entra al efectivo esperado del corte, pero sí aparece en reportes por método;
 - el ticket se imprime solo con encabezado + folio + fecha + pie, sin platillos ni importes;
+- el cajero captura el comedor o referencia; el corte agrupa por comedor la cantidad de boletos y su total;
 - los `order_items` guardan el valor real de lo consumido, así que el reporte por producto
   muestra lo que comieron aunque se haya cobrado el precio de nota.
 

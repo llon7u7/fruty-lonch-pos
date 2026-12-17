@@ -17,6 +17,7 @@ export interface AppSettings {
   orders_complete_pin: string
   orders_complete_pin_set: boolean
   nota_amount: number
+  usd_exchange_rate: number
   printer: {
     enabled: boolean
     interface: string
@@ -30,8 +31,8 @@ export interface AppSettings {
 
 const DEFAULTS: AppSettings = {
   brand_name: 'Fruty Lonch',
-  legal_name: 'Francisco Morales Figueroa',
-  rfc: 'MOFF630819L53',
+  legal_name: '',
+  rfc: '',
   slogan: 'Comida fresca y rápida',
   iva_rate: 0.16,
   currency: 'MXN',
@@ -42,6 +43,7 @@ const DEFAULTS: AppSettings = {
   orders_complete_pin: '',
   orders_complete_pin_set: false,
   nota_amount: 80,
+  usd_exchange_rate: 18,
   printer: {
     enabled: false,
     interface: '',

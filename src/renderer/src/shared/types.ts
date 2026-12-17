@@ -114,6 +114,7 @@ export interface Settings {
   orders_complete_pin: string
   orders_complete_pin_set: boolean
   nota_amount: number
+  usd_exchange_rate: number
   printer: {
     enabled: boolean
     interface: string
@@ -132,11 +133,12 @@ export interface Health {
   time: string
 }
 
-export type PaymentMethod = 'cash' | 'card' | 'transfer' | 'nota'
+export type PaymentMethod = 'cash' | 'card' | 'transfer' | 'nota' | 'dollar'
 
 export interface OrderPayment {
   method: PaymentMethod
   amount: number
+  usd_amount?: number | null
 }
 
 export interface OrderLineOption {
@@ -175,8 +177,10 @@ export interface OrderSummary {
   iva: number
   total: number
   notes: string
+  nota_label: string
   shift_id: number | null
   received: number
+  change_given: number
   items: OrderItemSummary[]
   payments: OrderPayment[]
 }
