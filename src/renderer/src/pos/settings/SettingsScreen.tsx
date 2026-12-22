@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react'
-import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/api'
+import {
+  apiDelete,
+  apiDeleteWithAuth,
+  apiGet,
+  apiPost,
+  apiPostWithAuth,
+  apiPut,
+  apiPutWithAuth
+} from '../../shared/api'
 import { cajaDeEsteEquipo, setCajaDeEsteEquipo } from '../../shared/caja'
 import { NIVELES, NIVELES_BOTONES, aplicarEscala } from '../../shared/accesibilidad'
 import { refrescarLicencia, useLicencia } from '../../shared/licencia'
@@ -35,8 +43,10 @@ const DEFAULT_PRINTER: PrinterDraft = {
 export default function SettingsScreen(props: {
   onNotice: (msg: string) => void
   onCajaChange: (name: string) => void
+  authToken: string | null
+  onAuthToken: (token: string) => void
 }): React.JSX.Element {
-  const { onNotice, onCajaChange } = props
+  const { onNotice, onCajaChange, authToken, onAuthToken } = props
   const [draft, setDraft] = useState<PrinterDraft>(DEFAULT_PRINTER)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [completePin, setCompletePin] = useState('')
@@ -121,10 +131,16 @@ export default function SettingsScreen(props: {
     setDraft((prev) => ({ ...prev, [key]: value }))
   }
 
+  const putSettings = (body: Partial<Settings>): Promise<Settings> =>
+    authToken
+      ? apiPutWithAuth<Settings>('/api/settings', body, authToken)
+      : apiPut<Settings>('/api/settings', body)
+
   const save = async (): Promise<void> => {
     setBusy('save')
     try {
-      await apiPut<Settings>('/api/settings', {
+      const pinToSet = completePin.trim()
+      const updated = await putSettings({
         printer: draft,
         orders_sound_enabled: soundEnabled,
         orders_complete_pin: completePin === '' ? undefined : completePin,
@@ -135,6 +151,12 @@ export default function SettingsScreen(props: {
         nota_amount: Number(notaAmount) > 0 ? Number(notaAmount) : 0,
         usd_exchange_rate: Number(usdExchangeRate)
       })
+      if (!authToken && updated.orders_complete_pin_set && pinToSet !== '') {
+        const session = await apiPost<{ token: string }>('/api/auth/login', { pin: pinToSet })
+        onAuthToken(session.token)
+      }
+      setCompletePinPuesto(updated.orders_complete_pin_set)
+      setCompletePin('')
       onNotice('Ajustes guardados')
     } catch (err) {
       onNotice(err instanceof Error ? err.message : 'No se pudo guardar la configuración')
@@ -146,8 +168,10 @@ export default function SettingsScreen(props: {
   const test = async (): Promise<void> => {
     setBusy('test')
     try {
-      await apiPut<Settings>('/api/settings', { printer: draft })
-      const r = await apiPost<{ ok: boolean; message: string }>('/api/printer/test')
+      await putSettings({ printer: draft })
+      const r = authToken
+        ? await apiPostWithAuth<{ ok: boolean; message: string }>('/api/printer/test', {}, authToken)
+        : await apiPost<{ ok: boolean; message: string }>('/api/printer/test')
       onNotice(r.message)
     } catch (err) {
       onNotice(err instanceof Error ? err.message : 'No se pudo imprimir la prueba')
@@ -162,7 +186,8 @@ export default function SettingsScreen(props: {
     setActivando(true)
     setLicMsg('')
     try {
-      await apiPost('/api/license/activate', { codigo })
+      if (authToken) await apiPostWithAuth('/api/license/activate', { codigo }, authToken)
+      else await apiPost('/api/license/activate', { codigo })
       const estado = await refrescarLicencia()
       setCodigo('')
       setLicMsg('Listo, el servicio quedó activo.')
@@ -606,7 +631,9 @@ export default function SettingsScreen(props: {
                         type="button"
                         onClick={async () => {
                           try {
-                            const r = await apiDelete<{ deactivated: boolean }>(`/api/terminals/${c.id}`)
+                            const r = authToken
+                              ? await apiDeleteWithAuth<{ deactivated: boolean }>(`/api/terminals/${c.id}`, authToken)
+                              : await apiDelete<{ deactivated: boolean }>(`/api/terminals/${c.id}`)
                             onNotice(r.deactivated ? `${c.name} se desactivó (tiene ventas registradas)` : `${c.name} se eliminó`)
                             await cargarCajas()
                           } catch (err) {
@@ -632,7 +659,11 @@ export default function SettingsScreen(props: {
                     onClick={async () => {
                       if (!nuevaCaja.trim()) return
                       try {
-                        await apiPost('/api/terminals', { name: nuevaCaja.trim() })
+                        if (authToken) {
+                          await apiPostWithAuth('/api/terminals', { name: nuevaCaja.trim() }, authToken)
+                        } else {
+                          await apiPost('/api/terminals', { name: nuevaCaja.trim() })
+                        }
                         setNuevaCaja('')
                         await cargarCajas()
                       } catch (err) {

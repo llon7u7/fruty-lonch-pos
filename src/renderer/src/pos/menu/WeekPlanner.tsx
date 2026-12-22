@@ -32,6 +32,8 @@ function rowFromProduct(p: Product): DailyMenuEditorRow {
     price: p.base_price,
     price_override: null,
     base_price: p.base_price,
+    price_by_size: p.price_by_size,
+    price_option_group_id: p.price_option_group_id,
     sort: p.sort,
     is_active: p.is_active === 1,
     in_menu: true
@@ -208,7 +210,7 @@ export default function WeekPlanner({ weekDates, products, categories, onNotice,
                     )}
                   </div>
                   <div className="text-xs text-zinc-500">
-                    {fmtMoney(p.base_price)}
+                    {p.price_by_size ? 'Por tamaño' : fmtMoney(p.base_price)}
                     {p.is_active === 0 && <span className="ml-1 text-amber-600">(inactivo)</span>}
                   </div>
                 </div>
@@ -282,7 +284,9 @@ export default function WeekPlanner({ weekDates, products, categories, onNotice,
                       }`}
                     >
                       <div className="truncate text-xs font-semibold text-zinc-800">{r.name}</div>
-                      <div className="text-[10px] text-zinc-500">{fmtMoney(r.base_price)}</div>
+                      <div className="text-[10px] text-zinc-500">
+                        {r.price_by_size ? 'Por tamaño' : fmtMoney(r.base_price)}
+                      </div>
                       <button
                         type="button"
                         onClick={() => remove(d, r.product_id)}

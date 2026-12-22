@@ -312,7 +312,11 @@ function StaticMenuList({
                       <li key={item.daily_id} className="menu-static-item">
                         <span className="menu-static-name">{item.name}</span>
                         {showPrices && <span className="menu-static-leader" aria-hidden="true" />}
-                        {showPrices && <span className="menu-static-price">{fmtPrice(item.price)}</span>}
+                        {showPrices && (
+                          <span className="menu-static-price">
+                            {item.price_by_size ? 'Por tamaño' : fmtPrice(item.price)}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -368,7 +372,7 @@ function SlideScene({
   leaving?: boolean
 }): React.JSX.Element {
   const words = slide.name.trim().split(/\s+/)
-  const price = fmtPrice(slide.price)
+  const price = slide.price_by_size ? 'Por tamaño' : fmtPrice(slide.price)
   return (
     <div className={`slide-scene${leaving ? ' is-leaving' : ''}`} data-tone={tone} aria-hidden={leaving || undefined}>
       <div className="slide-plate">

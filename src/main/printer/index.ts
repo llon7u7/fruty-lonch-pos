@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import net from 'node:net'
 import fs from 'node:fs'
 
@@ -343,8 +344,7 @@ export function renderESCPOS(ticket: TicketData, widthMM: number): Buffer {
     for (const part of wrapped) {
       const line = align(part, cols, rawLine.center ?? false)
       const ready = cp437(line)
-      if (rawLine.center) cmd(0x1b, 0x61, 0x01)
-      else cmd(0x1b, 0x61, 0x00)
+      cmd(0x1b, 0x61, 0x01)
       if (rawLine.double) cmd(0x1d, 0x21, 0x11)
       else cmd(0x1d, 0x21, 0x00)
       if (rawLine.bold) cmd(0x1b, 0x45, 0x01)
@@ -436,7 +436,139 @@ function sendViaTcp(buffer: Buffer, ip: string, port: number): Promise<PrintResu
   })
 }
 
-async function sendViaDriver(html: string, printerName: string): Promise<PrintResult> {
+function sendViaWindowsRaw(data: Buffer, printerName: string): Promise<PrintResult> {
+  const encodedName = Buffer.from(printerName, 'utf8').toString('base64')
+  const script = `
+$ErrorActionPreference = 'Stop'
+$printerName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedName}'))
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class FrutyRawPrinter {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public class DocInfo {
+        [MarshalAs(UnmanagedType.LPWStr)] public string pDocName;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pDataType;
+    }
+
+    [DllImport("winspool.drv", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool OpenPrinter(string name, out IntPtr printer, IntPtr defaults);
+    [DllImport("winspool.drv", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool GetDefaultPrinter(StringBuilder name, ref int size);
+    [DllImport("winspool.drv", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern int StartDocPrinter(IntPtr printer, int level, DocInfo info);
+    [DllImport("winspool.drv", SetLastError = true)]
+    private static extern bool StartPagePrinter(IntPtr printer);
+    [DllImport("winspool.drv", SetLastError = true)]
+    private static extern bool WritePrinter(IntPtr printer, byte[] bytes, int count, out int written);
+    [DllImport("winspool.drv", SetLastError = true)]
+    private static extern bool EndPagePrinter(IntPtr printer);
+    [DllImport("winspool.drv", SetLastError = true)]
+    private static extern bool EndDocPrinter(IntPtr printer);
+    [DllImport("winspool.drv", SetLastError = true)]
+    private static extern bool ClosePrinter(IntPtr printer);
+
+    private static string DefaultPrinterName() {
+        int size = 0;
+        GetDefaultPrinter(null, ref size);
+        var name = new StringBuilder(size);
+        if (!GetDefaultPrinter(name, ref size))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return name.ToString();
+    }
+
+    public static void Print(string name, byte[] bytes) {
+        if (String.IsNullOrWhiteSpace(name))
+            name = DefaultPrinterName();
+        IntPtr printer;
+        if (!OpenPrinter(name, out printer, IntPtr.Zero))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        bool documentStarted = false;
+        bool pageStarted = false;
+        try {
+            var info = new DocInfo { pDocName = "Fruty Lonch POS", pDataType = "RAW" };
+            if (StartDocPrinter(printer, 1, info) == 0)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            documentStarted = true;
+            if (!StartPagePrinter(printer))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            pageStarted = true;
+            int offset = 0;
+            while (offset < bytes.Length) {
+                int count = Math.Min(4096, bytes.Length - offset);
+                var chunk = new byte[count];
+                Array.Copy(bytes, offset, chunk, 0, count);
+                int written;
+                if (!WritePrinter(printer, chunk, count, out written) || written <= 0)
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                offset += written;
+            }
+            if (!EndPagePrinter(printer))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            pageStarted = false;
+            if (!EndDocPrinter(printer))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            documentStarted = false;
+        } finally {
+            if (pageStarted) EndPagePrinter(printer);
+            if (documentStarted) EndDocPrinter(printer);
+            ClosePrinter(printer);
+        }
+    }
+}
+'@
+try {
+    $encodedData = [Console]::In.ReadToEnd()
+    [FrutyRawPrinter]::Print($printerName, [Convert]::FromBase64String($encodedData))
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
+`
+
+  return new Promise((resolve) => {
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+      stdio: ['pipe', 'ignore', 'pipe']
+    })
+    let stderr = ''
+    let settled = false
+    const finish = (result: PrintResult): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      resolve(result)
+    }
+    const timeout = setTimeout(() => {
+      child.kill()
+      finish({ ok: false, message: 'Tiempo de espera agotado al enviar el ticket a Windows.' })
+    }, 15000)
+
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk: string) => { stderr += chunk })
+    child.on('error', (err) => {
+      finish({ ok: false, message: `No se pudo iniciar la impresión RAW de Windows: ${err.message}` })
+    })
+    child.on('close', (code) => {
+      finish(code === 0
+      ? { ok: true, message: printerName
+        ? `Ticket y comando de corte enviados a "${printerName}"`
+        : 'Ticket y comando de corte enviados a la impresora predeterminada de Windows' }
+        : { ok: false, message: `Falló la impresión RAW de Windows: ${stderr.trim() || `PowerShell terminó con código ${code}`}` })
+    })
+    child.stdin.on('error', (err) => {
+      child.kill()
+      finish({ ok: false, message: `No se pudieron enviar los datos a Windows: ${err.message}` })
+    })
+    child.stdin.end(data.toString('base64'))
+  })
+}
+
+async function sendViaDriver(ticket: TicketData, printerName: string, widthMM: number): Promise<PrintResult> {
   if (typeof process.versions.electron === 'undefined') {
     return { ok: false, message: 'La impresión por driver solo se puede probar dentro de la app (B8).' }
   }
@@ -456,6 +588,10 @@ async function sendViaDriver(html: string, printerName: string): Promise<PrintRe
         message: `No se encontró la impresora "${printerName}". Nombres disponibles: ${printers.map((p) => p.name).slice(0, 10).join(', ')}`
       }
     }
+    if (process.platform === 'win32') {
+      return await sendViaWindowsRaw(renderESCPOS(ticket, widthMM), printerName)
+    }
+    const html = renderHTML(ticket, widthMM)
     await win.loadURL('data:text/html;base64,' + Buffer.from(html, 'utf8').toString('base64'))
     win.showInactive()
     await new Promise((resolve) => setTimeout(resolve, 600))
@@ -467,11 +603,11 @@ async function sendViaDriver(html: string, printerName: string): Promise<PrintRe
     if (printerName) options.deviceName = printerName
     await win.webContents.print(options)
     await new Promise((resolve) => setTimeout(resolve, 2000))
-    win.destroy()
     return { ok: true, message: printerName ? `Ticket enviado a "${printerName}"` : 'Ticket enviado a la impresora predeterminada' }
   } catch (err) {
-    win.destroy()
     return { ok: false, message: `No se pudo imprimir: ${err instanceof Error ? err.message : String(err)}` }
+  } finally {
+    if (!win.isDestroyed()) win.destroy()
   }
 }
 
@@ -523,7 +659,7 @@ export class PrinterService {
       return sendViaUsbRaw(renderESCPOS(ticket, this.config.widthMM))
     }
     if (this.config.interface === 'driver') {
-      return sendViaDriver(renderHTML(ticket, this.config.widthMM), this.config.printerName)
+      return sendViaDriver(ticket, this.config.printerName, this.config.widthMM)
     }
     return Promise.resolve({ ok: false, message: 'Elige el tipo de impresora (USB o por red) en Ajustes.' })
   }

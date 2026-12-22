@@ -37,7 +37,7 @@ function headers(extra?: Record<string, string>): Record<string, string> {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(path, { headers: headers() })
+  const res = await fetch(path, { headers: headers(), cache: 'no-store' })
   return parse<T>(res, path)
 }
 
@@ -46,6 +46,18 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
     method: 'POST',
     headers: headers({ 'Content-Type': 'application/json' }),
     body: body === undefined ? undefined : JSON.stringify(body)
+  })
+  return parse<T>(res, path)
+}
+
+export async function apiPostWithAuth<T>(path: string, body: unknown, token: string): Promise<T> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: headers({
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    }),
+    body: JSON.stringify(body)
   })
   return parse<T>(res, path)
 }
@@ -59,7 +71,27 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   return parse<T>(res, path)
 }
 
+export async function apiPutWithAuth<T>(path: string, body: unknown, token: string): Promise<T> {
+  const res = await fetch(path, {
+    method: 'PUT',
+    headers: headers({
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    }),
+    body: JSON.stringify(body)
+  })
+  return parse<T>(res, path)
+}
+
 export async function apiDelete<T>(path: string): Promise<T> {
   const res = await fetch(path, { method: 'DELETE', headers: headers() })
+  return parse<T>(res, path)
+}
+
+export async function apiDeleteWithAuth<T>(path: string, token: string): Promise<T> {
+  const res = await fetch(path, {
+    method: 'DELETE',
+    headers: headers({ Authorization: `Bearer ${token}` })
+  })
   return parse<T>(res, path)
 }

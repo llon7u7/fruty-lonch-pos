@@ -94,6 +94,7 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
   const [minSelect, setMinSelect] = useState(String(initial?.min_select ?? 1))
   const [maxSelect, setMaxSelect] = useState(String(initial?.max_select ?? 1))
   const [isRequired, setIsRequired] = useState(initial?.is_required === 1)
+  const [isPriceBySize, setIsPriceBySize] = useState(initial?.is_price_by_size ?? false)
   const [items, setItems] = useState<ItemRow[]>(
     initial?.items.map((i) => ({ name: i.name, price_delta: String(i.price_delta) })) ?? []
   )
@@ -123,9 +124,20 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
       setError('Agrega al menos una opción al grupo')
       return
     }
+    if (isPriceBySize && (min !== 1 || max !== 1 || cleanItems.some((item) => item.price_delta <= 0))) {
+      setError('Para definir el precio por tamaño, configura una sola opción y asigna un precio mayor que cero a cada tamaño')
+      return
+    }
     setSaving(true)
     setError('')
-    const body = { name: name.trim(), min_select: min, max_select: max, is_required: isRequired, items: cleanItems }
+    const body = {
+      name: name.trim(),
+      min_select: min,
+      max_select: max,
+      is_required: isRequired,
+      is_price_by_size: isPriceBySize,
+      items: cleanItems
+    }
     try {
       if (initial) {
         await apiPut(`/api/option-groups/${initial.id}`, body)
@@ -167,6 +179,20 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
           <input type="checkbox" checked={isRequired} onChange={(e) => setIsRequired(e.target.checked)} className="h-4 w-4" />
           Obligatorio (el cliente debe elegir)
         </label>
+        <label className="col-span-2 flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
+          <input
+            type="checkbox"
+            checked={isPriceBySize}
+            onChange={(e) => setIsPriceBySize(e.target.checked)}
+            className="h-4 w-4 accent-emerald-800"
+          />
+          No necesita precio base: define el precio completo por tamaño
+        </label>
+        {isPriceBySize && (
+          <p className="col-span-2 -mt-3 text-xs text-zinc-500">
+            Elige una sola opción y asigna aquí el precio completo de cada tamaño.
+          </p>
+        )}
       </div>
 
       <div className="mt-5">
@@ -193,7 +219,7 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
                 value={item.price_delta}
                 onChange={(e) => updateItem(index, { price_delta: e.target.value })}
                 className={`${inputCls} w-32`}
-                placeholder="+$"
+                placeholder="Precio"
                 style={{ fontSize: '16px', minHeight: '44px', appearance: 'textfield', WebkitAppearance: 'textfield', MozAppearance: 'textfield' }}
               />
               <button
@@ -212,7 +238,7 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
           )}
         </div>
         <p className="mt-1 text-xs text-zinc-500">
-          El precio de la opción se suma al platillo (ej. Grand&nbsp;+$15).
+          Si activas “No necesita precio base”, estos importes serán el precio completo; de lo contrario, se suman como extras.
         </p>
       </div>
 
@@ -244,7 +270,11 @@ interface ProductModalProps {
 function ProductModal({ initial, categories, optionGroups, onClose, onSaved }: ProductModalProps): React.JSX.Element {
   const [name, setName] = useState(initial?.name ?? '')
   const [categoryId, setCategoryId] = useState<string>(initial?.category_name ? String(categories.find((c) => c.name === initial.category_name)?.id ?? '') : '')
-  const [price, setPrice] = useState(initial ? String(initial.base_price) : '')
+  const [noBasePrice, setNoBasePrice] = useState(initial?.price_by_size ?? false)
+  const [price, setPrice] = useState(initial && !initial.price_by_size ? String(initial.base_price) : '')
+  const [priceOptionGroupId, setPriceOptionGroupId] = useState(
+    initial?.price_option_group_id == null ? '' : String(initial.price_option_group_id)
+  )
   const [description, setDescription] = useState(initial?.description ?? '')
   const [isActive, setIsActive] = useState(initial ? initial.is_active === 1 : true)
   const [selectedGroups, setSelectedGroups] = useState<number[]>(initial?.option_group_ids ?? [])
@@ -256,8 +286,31 @@ function ProductModal({ initial, categories, optionGroups, onClose, onSaved }: P
   const [photoUploading, setPhotoUploading] = useState(false)
   const photoInputRef = useRef<HTMLInputElement>(null)
 
-  const toggleGroup = (id: number): void =>
-    setSelectedGroups((prev) => (prev.includes(id) ? prev.filter((g) => g !== id) : [...prev, id]))
+  const selectedOptionGroups = optionGroups.filter((group) => selectedGroups.includes(group.id))
+  const selectedPriceGroups = selectedOptionGroups.filter((group) => group.is_price_by_size)
+  const selectedPriceGroup = selectedPriceGroups.find((group) => group.id === Number(priceOptionGroupId))
+  const sizePriceGroupError = !selectedPriceGroup
+    ? 'Marca primero el grupo de tamaños en el editor de grupos de opciones y selecciónalo aquí.'
+    : selectedPriceGroup.min_select !== 1 || selectedPriceGroup.max_select !== 1
+      ? 'Configura ese grupo para elegir exactamente una opción (mínimo 1 y máximo 1).'
+      : selectedPriceGroup.items.length === 0
+        ? 'Agrega las opciones de tamaño al grupo.'
+        : selectedPriceGroup.items.some((item) => item.price_delta <= 0)
+          ? 'Edita el grupo y asigna un precio mayor que cero a cada tamaño.'
+          : ''
+
+  const toggleGroup = (id: number): void => {
+    const next = selectedGroups.includes(id)
+      ? selectedGroups.filter((groupId) => groupId !== id)
+      : [...selectedGroups, id]
+    setSelectedGroups(next)
+    if (priceOptionGroupId && !next.includes(Number(priceOptionGroupId))) {
+      setPriceOptionGroupId('')
+    } else if (!priceOptionGroupId && next.length === 1) {
+      const group = optionGroups.find((optionGroup) => optionGroup.id === next[0])
+      if (group?.is_price_by_size) setPriceOptionGroupId(String(next[0]))
+    }
+  }
 
   const onPickPhoto = (e: React.ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0]
@@ -281,9 +334,15 @@ function ProductModal({ initial, categories, optionGroups, onClose, onSaved }: P
       return
     }
     const numericPrice = Number(price)
-    if (price === '' || !Number.isFinite(numericPrice) || numericPrice < 0) {
+    if (!noBasePrice && (price === '' || !Number.isFinite(numericPrice) || numericPrice < 0)) {
       setError('Pon un precio base válido (ej. 75)')
       return
+    }
+    if (noBasePrice) {
+      if (sizePriceGroupError) {
+        setError(sizePriceGroupError)
+        return
+      }
     }
     if (!categoryId) {
       setError('Selecciona una categoría')
@@ -294,7 +353,9 @@ function ProductModal({ initial, categories, optionGroups, onClose, onSaved }: P
     const body = {
       name: name.trim(),
       category_id: Number(categoryId),
-      base_price: numericPrice,
+      base_price: noBasePrice ? 0 : numericPrice,
+      price_by_size: noBasePrice,
+      price_option_group_id: noBasePrice ? Number(priceOptionGroupId) : null,
       description: description.trim(),
       is_active: isActive,
       option_group_ids: selectedGroups,
@@ -354,8 +415,40 @@ function ProductModal({ initial, categories, optionGroups, onClose, onSaved }: P
         </div>
         <div>
           <label className="mb-1 block text-sm font-medium text-zinc-700">Precio base ($)</label>
-          <input type="number" step="0.01" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className={inputCls} placeholder="75.00" />
+          <input
+            type="number"
+            step="0.01"
+            min={0}
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            className={inputCls}
+            placeholder="75.00"
+            disabled={noBasePrice}
+          />
         </div>
+        <label className="col-span-2 flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
+          <input
+            type="checkbox"
+            checked={noBasePrice}
+            onChange={(e) => {
+              setNoBasePrice(e.target.checked)
+              setPrice('')
+              if (!e.target.checked) {
+                setPriceOptionGroupId('')
+              } else if (!priceOptionGroupId && selectedPriceGroups.length === 1) {
+                setPriceOptionGroupId(String(selectedPriceGroups[0].id))
+              }
+              setError('')
+            }}
+            className="h-4 w-4 accent-emerald-800"
+          />
+          Sin precio base, el precio se define por el tamaño
+        </label>
+        {noBasePrice && (
+          <p className="col-span-2 -mt-3 text-xs text-zinc-500">
+            Marca el grupo como precio por tamaño en la pestaña de grupos de opciones y selecciónalo aquí.
+          </p>
+        )}
         <div className="col-span-2">
           <label className="mb-1 block text-sm font-medium text-zinc-700">Descripción (opcional)</label>
           <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} placeholder="Ej. Guisado del día con dos guarniciones" />
@@ -441,6 +534,26 @@ function ProductModal({ initial, categories, optionGroups, onClose, onSaved }: P
             </div>
           )}
         </div>
+        {noBasePrice && (
+          <div className="col-span-2">
+            <label className="mb-1 block text-sm font-medium text-zinc-700">Grupo que define el precio por tamaño</label>
+            <select
+              value={priceOptionGroupId}
+              onChange={(e) => setPriceOptionGroupId(e.target.value)}
+              className={inputCls}
+            >
+              <option value="">Selecciona el grupo de tamaños</option>
+              {selectedPriceGroups.map((group) => (
+                <option key={group.id} value={group.id}>{group.name}</option>
+              ))}
+            </select>
+            {sizePriceGroupError && (
+              <p className="mt-1 text-xs text-amber-700" role="status">
+                {sizePriceGroupError}
+              </p>
+            )}
+          </div>
+        )}
         <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
           <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="h-4 w-4" />
           Disponible para vender
@@ -640,6 +753,7 @@ export default function CatalogScreen({ onNotice }: Props): React.JSX.Element {
                     <div className="mt-0.5 text-xs text-zinc-500">
                       {g.is_required === 1 ? 'Obligatorio · ' : 'Opcional · '}
                       elegir entre {g.min_select} y {g.max_select} · {g.items.length} opciones
+                      {g.is_price_by_size && <span className="font-semibold text-emerald-700"> · Define precio por tamaño</span>}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       {g.items.map((item) => (
@@ -781,7 +895,9 @@ function ProductRow({ product, groupOwnerName, onEdit, onDelete, onToggle }: Pro
           {product.description ? ` · ${product.description}` : ''}
         </div>
       </div>
-      <span className="pos-price pos-price--sm">{fmtMoney(product.base_price)}</span>
+      <span className="pos-price pos-price--sm">
+        {product.price_by_size ? 'Por tamaño' : fmtMoney(product.base_price)}
+      </span>
       <button
         type="button"
         onClick={onToggle}

@@ -138,6 +138,8 @@ interface ProductRow {
   id: number
   name: string
   base_price: number
+  price_by_size: number
+  price_option_group_id: number | null
   description: string
   image_path: string
   is_active: number
@@ -150,6 +152,8 @@ interface ProductDbRow {
   name: string
   category_id: number | null
   base_price: number
+  price_by_size: number
+  price_option_group_id: number | null
   description: string
   image_path: string
   is_active: number
@@ -162,6 +166,7 @@ interface OptionGroupRow {
   min_select: number
   max_select: number
   is_required: number
+  is_price_by_size: number
 }
 
 interface OptionItemRow {
@@ -178,7 +183,8 @@ function listCategories(db: Db): CategoryRow[] {
 
 function listProducts(db: Db): ProductRow[] {
   return db.all<ProductRow>(
-    `SELECT p.id, p.name, p.base_price, p.description, p.image_path, p.is_active, p.sort,
+    `SELECT p.id, p.name, p.base_price, p.price_by_size, p.price_option_group_id,
+            p.description, p.image_path, p.is_active, p.sort,
             c.name AS category_name
      FROM products p
      LEFT JOIN categories c ON c.id = p.category_id
@@ -201,10 +207,11 @@ function listOptionGroups(db: Db): Array<{
   min_select: number
   max_select: number
   is_required: boolean
+  is_price_by_size: boolean
   items: Array<{ id: number; name: string; price_delta: number; sort: number }>
 }> {
   const groups = db.all<OptionGroupRow>(
-    'SELECT id, name, min_select, max_select, is_required FROM option_groups ORDER BY id'
+    'SELECT id, name, min_select, max_select, is_required, is_price_by_size FROM option_groups ORDER BY id'
   )
   if (groups.length === 0) return []
   const ids = groups.map((g) => g.id)
@@ -222,6 +229,7 @@ function listOptionGroups(db: Db): Array<{
   return groups.map((g) => ({
     ...g,
     is_required: g.is_required === 1,
+    is_price_by_size: g.is_price_by_size === 1,
     items: byGroup.get(g.id) ?? []
   }))
 }
@@ -230,6 +238,8 @@ interface DailyMenuRow {
   daily_id: number
   price_override: number | null
   base_price: number
+  price_by_size: number
+  price_option_group_id: number | null
   product_id: number
   name: string
   description: string
@@ -247,6 +257,8 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
   image_path: string
   category_name: string
   price: number
+  price_by_size: boolean
+  price_option_group_id: number | null
   price_override: number | null
   base_price: number
   sort: number
@@ -265,7 +277,8 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
   const permanentFilter = includePermanent ? '' : 'AND c.is_daily_menu = 1'
   const rows = db.all<DailyMenuRow>(
     `SELECT dm.id AS daily_id, dm.price_override, p.id AS product_id, p.name, p.description,
-            p.image_path, p.sort, p.base_price, p.is_active, c.name AS category_name
+            p.image_path, p.sort, p.base_price, p.price_by_size, p.price_option_group_id,
+            p.is_active, c.name AS category_name
     FROM products p
     LEFT JOIN daily_menu dm ON dm.product_id = p.id AND dm.sell_date = ?
      LEFT JOIN categories c ON c.id = p.category_id
@@ -282,7 +295,7 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
   if (productIds.length > 0) {
     const inClause = productIds.map(() => '?').join(',')
     const groups = db.all<OptionGroupRow & { product_id: number }>(
-      `SELECT pog.product_id, og.id, og.name, og.min_select, og.max_select, og.is_required
+      `SELECT pog.product_id, og.id, og.name, og.min_select, og.max_select, og.is_required, og.is_price_by_size
        FROM product_option_groups pog
        JOIN option_groups og ON og.id = pog.option_group_id
        WHERE pog.product_id IN (${inClause})
@@ -331,7 +344,9 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
     description: r.description,
     image_path: r.image_path,
     category_name: r.category_name ?? 'General',
-    price: r.price_override ?? r.base_price,
+    price: r.price_by_size === 1 ? 0 : r.price_override ?? r.base_price,
+    price_by_size: r.price_by_size === 1,
+    price_option_group_id: r.price_option_group_id,
     price_override: r.price_override,
     base_price: r.base_price,
     sort: r.sort,
@@ -341,13 +356,14 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
   }))
 }
 
-function validateOptionGroupShape(body: unknown): { name: string; minSelect: number; maxSelect: number; isRequired: boolean; items: Array<{ name: string; priceDelta: number }> } | null {
+function validateOptionGroupShape(body: unknown): { name: string; minSelect: number; maxSelect: number; isRequired: boolean; isPriceBySize: boolean; items: Array<{ name: string; priceDelta: number }> } | null {
   if (!body || typeof body !== 'object') return null
   const b = body as Record<string, unknown>
   const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim() : undefined
   const minSelect = asInt(b.min_select) ?? 1
   const maxSelect = asInt(b.max_select) ?? 1
   const isRequired = b.is_required === true || b.is_required === 1
+  const isPriceBySize = b.is_price_by_size === true
   if (!name) return null
   if (minSelect < 0 || maxSelect < 1 || minSelect > maxSelect) return null
   if (!Array.isArray(b.items)) return null
@@ -358,7 +374,13 @@ function validateOptionGroupShape(body: unknown): { name: string; minSelect: num
     if (typeof item.name !== 'string' || !item.name.trim()) return null
     items.push({ name: item.name.trim(), priceDelta: asNumOrNull(item.price_delta) ?? 0 })
   }
-  return { name, minSelect, maxSelect, isRequired, items }
+  if (
+    isPriceBySize &&
+    (minSelect !== 1 || maxSelect !== 1 || items.length === 0 || items.some((item) => item.priceDelta <= 0))
+  ) {
+    return null
+  }
+  return { name, minSelect, maxSelect, isRequired, isPriceBySize, items }
 }
 
 function todayLocalISO(): string {
@@ -642,6 +664,11 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     }
     return true
   }
+  const requireSettingsSession = (req: Request, res: Response): boolean => {
+    if (!getSettings(db).orders_complete_pin_set || sessionFor(req)) return true
+    fail(res, 401, 'Ingresa el PIN de completado para modificar Ajustes')
+    return false
+  }
   const notifyMenuChanged = (): void => {
     hub.broadcast({ type: 'menu_changed', time: new Date().toISOString() })
   }
@@ -672,6 +699,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
 
   /** Activar con el código que manda el dueño del sistema. */
   router.post('/license/activate', (req, res) => {
+    if (!requireSettingsSession(req, res)) return
     const codigo = typeof (req.body as { codigo?: unknown })?.codigo === 'string' ? String((req.body as { codigo: string }).codigo) : ''
     const r = activarLicencia(db, codigo)
     if (!r.ok) {
@@ -728,6 +756,8 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Cuerpo inválido')
       return
     }
+    const modifiesProtectedSetting = Object.keys(body).some((key) => key !== 'orders_sound_enabled')
+    if (modifiesProtectedSetting && !requireSettingsSession(req, res)) return
     if (body.usd_exchange_rate !== undefined &&
       (typeof body.usd_exchange_rate !== 'number' || !Number.isFinite(body.usd_exchange_rate) || body.usd_exchange_rate <= 0)) {
       fail(res, 400, 'El tipo de cambio debe ser mayor que cero')
@@ -838,22 +868,53 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   router.get('/products', (_req, res) => {
     ok(
       res,
-      listProducts(db).map((p) => ({ ...p, option_group_ids: optionGroupIdsFor(db, p.id) }))
+      listProducts(db).map((p) => ({
+        ...p,
+        price_by_size: p.price_by_size === 1,
+        option_group_ids: optionGroupIdsFor(db, p.id)
+      }))
     )
   })
+
+  const validSizePriceGroup = (groupIds: number[], sizeGroupId: number | null): boolean => {
+    if (sizeGroupId === null || !groupIds.includes(sizeGroupId)) return false
+    const sizeGroup = db.get<{ id: number; min_select: number; max_select: number; is_price_by_size: number }>(
+      'SELECT id, min_select, max_select, is_price_by_size FROM option_groups WHERE id = ?',
+      sizeGroupId
+    )
+    if (
+      !sizeGroup ||
+      sizeGroup.is_price_by_size !== 1 ||
+      sizeGroup.min_select !== 1 ||
+      sizeGroup.max_select !== 1
+    ) return false
+    const items = db.all<{ price_delta: number }>(
+      'SELECT price_delta FROM option_group_items WHERE group_id = ?',
+      sizeGroup.id
+    )
+    return items.length > 0 && items.every((item) => item.price_delta > 0)
+  }
 
   router.post('/products', (req, res) => {
     const body = req.body as {
       name?: unknown
       category_id?: unknown
       base_price?: unknown
+      price_by_size?: unknown
+      price_option_group_id?: unknown
       description?: unknown
       image_path?: unknown
       is_active?: unknown
       option_group_ids?: unknown
     }
     const name = typeof body?.name === 'string' && body.name.trim() ? body.name.trim() : null
-    const basePrice = asNumOrNull(body?.base_price)
+    if (body?.price_by_size !== undefined && typeof body.price_by_size !== 'boolean') {
+      fail(res, 400, 'La opción de precio por tamaño es inválida')
+      return
+    }
+    const priceBySize = body?.price_by_size === true
+    const priceOptionGroupId = asInt(body?.price_option_group_id)
+    const basePrice = priceBySize ? 0 : asNumOrNull(body?.base_price)
     if (!name) {
       fail(res, 400, 'El nombre del platillo es obligatorio')
       return
@@ -869,14 +930,20 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     const groupIds = Array.isArray(body?.option_group_ids)
       ? body.option_group_ids.map((x) => asInt(x)).filter((x): x is number => x !== null)
       : []
+    if (priceBySize && !validSizePriceGroup(groupIds, priceOptionGroupId)) {
+      fail(res, 400, 'Marca el grupo como precio por tamaño y asigna un precio mayor que cero a cada tamaño')
+      return
+    }
 
     const id = db.withTransaction(() => {
       const maxSort = db.get<{ m: number }>('SELECT COALESCE(MAX(sort), 0) AS m FROM products')?.m ?? 0
       const r = db.run(
-        'INSERT INTO products (name, category_id, base_price, description, image_path, is_active, sort) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO products (name, category_id, base_price, price_by_size, price_option_group_id, description, image_path, is_active, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         name,
         categoryId,
         basePrice,
+        priceBySize ? 1 : 0,
+        priceBySize ? priceOptionGroupId : null,
         description,
         imagePath,
         isActive,
@@ -918,13 +985,27 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       name?: unknown
       category_id?: unknown
       base_price?: unknown
+      price_by_size?: unknown
+      price_option_group_id?: unknown
       description?: unknown
       image_path?: unknown
       is_active?: unknown
       option_group_ids?: unknown
     }
+    if (body?.price_by_size !== undefined && typeof body.price_by_size !== 'boolean') {
+      fail(res, 400, 'La opción de precio por tamaño es inválida')
+      return
+    }
+    const priceBySize = body?.price_by_size === undefined
+      ? existing.price_by_size === 1
+      : body.price_by_size
+    const priceOptionGroupId = priceBySize
+      ? body?.price_option_group_id === undefined
+        ? existing.price_option_group_id
+        : asInt(body.price_option_group_id)
+      : null
     const name = typeof body?.name === 'string' && body.name.trim() ? body.name.trim() : existing.name
-    const basePrice = asNumOrNull(body?.base_price) ?? existing.base_price
+    const basePrice = priceBySize ? 0 : asNumOrNull(body?.base_price) ?? existing.base_price
     const categoryId = body?.category_id === undefined || body?.category_id === null
       ? existing.category_id
       : asInt(body.category_id)
@@ -933,22 +1014,28 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       typeof body?.image_path === 'string' ? body.image_path : existing.image_path
     const isActive = body?.is_active === undefined ? existing.is_active : body.is_active === false ? 0 : 1
     const hasGroups = Array.isArray(body?.option_group_ids)
+    const groupIds = hasGroups
+      ? (body.option_group_ids as unknown[]).map((x) => asInt(x)).filter((x): x is number => x !== null)
+      : optionGroupIdsFor(db, id)
+    if (priceBySize && !validSizePriceGroup(groupIds, priceOptionGroupId)) {
+      fail(res, 400, 'Marca el grupo como precio por tamaño y asigna un precio mayor que cero a cada tamaño')
+      return
+    }
 
     db.withTransaction(() => {
       db.run(
-        'UPDATE products SET name = ?, category_id = ?, base_price = ?, description = ?, image_path = ?, is_active = ? WHERE id = ?',
+        'UPDATE products SET name = ?, category_id = ?, base_price = ?, price_by_size = ?, price_option_group_id = ?, description = ?, image_path = ?, is_active = ? WHERE id = ?',
         name,
         categoryId,
         basePrice,
+        priceBySize ? 1 : 0,
+        priceOptionGroupId,
         description,
         imagePath,
         isActive,
         id
       )
       if (hasGroups) {
-        const groupIds = (body.option_group_ids as unknown[])
-          .map((x) => asInt(x))
-          .filter((x): x is number => x !== null)
         db.run('DELETE FROM product_option_groups WHERE product_id = ?', id)
         groupIds.forEach((groupId, i) => {
           db.run(
@@ -958,6 +1045,9 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
             i
           )
         })
+      }
+      if (priceBySize) {
+        db.run('UPDATE daily_menu SET price_override = NULL WHERE product_id = ?', id)
       }
     })
     ok(res, { id })
@@ -1068,11 +1158,12 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     }
     const id = db.withTransaction(() => {
       const r = db.run(
-        'INSERT INTO option_groups (name, min_select, max_select, is_required) VALUES (?, ?, ?, ?)',
+        'INSERT INTO option_groups (name, min_select, max_select, is_required, is_price_by_size) VALUES (?, ?, ?, ?, ?)',
         shape.name,
         shape.minSelect,
         shape.maxSelect,
-        shape.isRequired ? 1 : 0
+        shape.isRequired ? 1 : 0,
+        shape.isPriceBySize ? 1 : 0
       )
       const groupId = Number(r.lastInsertRowid)
       shape.items.forEach((item, index) => {
@@ -1106,13 +1197,35 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Revisa el grupo: nombre obligatorio y rango de selección válido (mín ≤ máx)')
       return
     }
+    const requiredBySizePricedProducts = db.get<{ count: number }>(
+      `SELECT COUNT(*) AS count
+       FROM product_option_groups pog
+       JOIN products p ON p.id = pog.product_id
+       WHERE pog.option_group_id = ? AND p.price_by_size = 1
+         AND p.price_option_group_id = ?`,
+      id,
+      id
+    )?.count ?? 0
+    if (
+      requiredBySizePricedProducts > 0 &&
+      (
+        !shape.isPriceBySize ||
+        shape.minSelect !== 1 ||
+        shape.maxSelect !== 1 ||
+        shape.items.some((item) => item.priceDelta <= 0)
+      )
+    ) {
+      fail(res, 409, 'Este grupo define el precio por tamaño de un platillo; conserva marcada esta función y mantén una opción con precio mayor que cero')
+      return
+    }
     db.withTransaction(() => {
       db.run(
-        'UPDATE option_groups SET name = ?, min_select = ?, max_select = ?, is_required = ? WHERE id = ?',
+        'UPDATE option_groups SET name = ?, min_select = ?, max_select = ?, is_required = ?, is_price_by_size = ? WHERE id = ?',
         shape.name,
         shape.minSelect,
         shape.maxSelect,
         shape.isRequired ? 1 : 0,
+        shape.isPriceBySize ? 1 : 0,
         id
       )
       db.run('DELETE FROM option_group_items WHERE group_id = ?', id)
@@ -1141,6 +1254,19 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 404, 'Grupo de opciones no encontrado')
       return
     }
+    const usedForSizePricing = db.get<{ count: number }>(
+      `SELECT COUNT(*) AS count
+       FROM product_option_groups pog
+       JOIN products p ON p.id = pog.product_id
+       WHERE pog.option_group_id = ? AND p.price_by_size = 1
+         AND p.price_option_group_id = ?`,
+      id,
+      id
+    )?.count ?? 0
+    if (usedForSizePricing > 0) {
+      fail(res, 409, 'No se puede eliminar: este grupo define el precio por tamaño de uno o más platillos')
+      return
+    }
     db.run('DELETE FROM option_groups WHERE id = ?', id)
     ok(res, { id })
     notifyMenuChanged()
@@ -1160,12 +1286,19 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Fecha y producto son obligatorios')
       return
     }
-    const product = db.get<{ id: number }>('SELECT id FROM products WHERE id = ?', productId)
+    const product = db.get<{ id: number; price_by_size: number }>(
+      'SELECT id, price_by_size FROM products WHERE id = ?',
+      productId
+    )
     if (!product) {
       fail(res, 404, 'Platillo no encontrado')
       return
     }
     const priceOverride = asNumOrNull(body?.price_override)
+    if (product.price_by_size === 1 && priceOverride !== null) {
+      fail(res, 400, 'Este platillo se cobra según el tamaño; no admite precio del día')
+      return
+    }
     db.run(
       `INSERT INTO daily_menu (product_id, sell_date, price_override) VALUES (?, ?, ?)
        ON CONFLICT(product_id, sell_date) DO UPDATE SET price_override = excluded.price_override`,
@@ -1317,6 +1450,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Escribe el nombre de la caja')
       return
     }
+    if (name !== cajaDe(req) && !requireSettingsSession(req, res)) return
     if (db.get('SELECT id FROM terminals WHERE name = ?', name)) {
       fail(res, 409, 'Ya existe una caja con ese nombre')
       return
@@ -1326,6 +1460,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.put('/terminals/:id', (req, res) => {
+    if (!requireSettingsSession(req, res)) return
     const id = asInt(req.params.id)
     const terminal = id === null ? null : db.get<{ id: number; name: string }>('SELECT id, name FROM terminals WHERE id = ?', id)
     if (!terminal) {
@@ -1349,6 +1484,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
   })
 
   router.delete('/terminals/:id', (req, res) => {
+    if (!requireSettingsSession(req, res)) return
     const id = asInt(req.params.id)
     const terminal = id === null ? null : db.get<{ id: number; name: string }>('SELECT id, name FROM terminals WHERE id = ?', id)
     if (!terminal) {
@@ -1988,6 +2124,10 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Faltan los pagos')
       return
     }
+    if (body.payments.length > 1) {
+      fail(res, 400, 'Selecciona un solo método de pago')
+      return
+    }
     const openShift = db.get<{ id: number }>('SELECT id FROM shifts WHERE status = \'open\' ORDER BY id LIMIT 1')
     if (!openShift) {
       fail(res, 409, 'Abre un turno antes de registrar ventas')
@@ -2010,7 +2150,9 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       }
       if (!menuPrices.has(productId)) {
         const menu = db.get<{ price: number }>(
-          `SELECT COALESCE(dm.price_override, p.base_price) AS price
+          `SELECT CASE WHEN p.price_by_size = 1 THEN 0
+                       ELSE COALESCE(dm.price_override, p.base_price)
+                  END AS price
            FROM products p
            LEFT JOIN daily_menu dm ON dm.product_id = p.id AND dm.sell_date = ?
            WHERE p.id = ? AND p.is_active = 1`,
@@ -2365,7 +2507,8 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     ok(res, updated)
   })
 
-  router.post('/printer/test', async (_req, res) => {
+  router.post('/printer/test', async (req, res) => {
+    if (!requireSettingsSession(req, res)) return
     ok(res, await printer.testPrint())
   })
 

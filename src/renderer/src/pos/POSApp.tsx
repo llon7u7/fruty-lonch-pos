@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { apiGet, apiPost } from '../shared/api'
+import { apiGet, apiPost, apiPostWithAuth } from '../shared/api'
 import { cajaDeEsteEquipo, setCajaDeEsteEquipo } from '../shared/caja'
 import { fmtDate, fmtTime, todayISO } from '../shared/format'
 import { setOnline } from '../shared/connection'
 import { aplicarEscalaGuardada } from '../shared/accesibilidad'
-import type { Health } from '../shared/types'
+import type { Health, Settings } from '../shared/types'
 import { LicenciaAviso } from './components/LicenciaAviso'
+import Modal from './components/Modal'
 import CatalogScreen from './catalog/CatalogScreen'
 import MenuScreen from './menu/MenuScreen'
 import OrdersScreen from './orders/OrdersScreen'
@@ -26,6 +27,12 @@ export default function POSApp(): React.JSX.Element {
   const [notice, setNotice] = useState('')
   const [now, setNow] = useState(new Date())
   const [caja, setCaja] = useState(() => cajaDeEsteEquipo())
+  const [settingsUnlocked, setSettingsUnlocked] = useState(false)
+  const [settingsAuthToken, setSettingsAuthToken] = useState<string | null>(null)
+  const [settingsPinOpen, setSettingsPinOpen] = useState(false)
+  const [settingsPin, setSettingsPin] = useState('')
+  const [settingsPinError, setSettingsPinError] = useState('')
+  const [settingsPinBusy, setSettingsPinBusy] = useState(false)
 
   // La caja de este equipo se resuelve sola: se toma la que eligió la pantalla "¿qué caja eres?" y, si
   // el servidor todavía no la conoce (base nueva, o alguien la borró), se registra sola. Sin esto
@@ -80,7 +87,60 @@ export default function POSApp(): React.JSX.Element {
     return () => window.clearInterval(id)
   }, [])
 
+  const openSettings = async (): Promise<void> => {
+    if (settingsUnlocked) {
+      setActive('Ajustes')
+      setNotice('')
+      return
+    }
+    try {
+      const settings = await apiGet<Settings>('/api/settings')
+      if (!settings.orders_complete_pin_set) {
+        setSettingsAuthToken(null)
+        setSettingsUnlocked(true)
+        setActive('Ajustes')
+        setNotice('Configura el PIN de completado para proteger Ajustes.')
+        return
+      }
+      setSettingsPin('')
+      setSettingsPinError('')
+      setSettingsPinOpen(true)
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'No se pudo verificar el PIN de Ajustes')
+    }
+  }
+
+  const submitSettingsPin = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    setSettingsPinBusy(true)
+    setSettingsPinError('')
+    try {
+      const session = await apiPost<{ token: string }>('/api/auth/login', { pin: settingsPin })
+      setSettingsAuthToken(session.token)
+      setSettingsUnlocked(true)
+      setSettingsPinOpen(false)
+      setSettingsPin('')
+      setActive('Ajustes')
+      setNotice('')
+    } catch (err) {
+      setSettingsPinError(err instanceof Error ? err.message : 'No se pudo validar el PIN')
+    } finally {
+      setSettingsPinBusy(false)
+    }
+  }
+
   const onNav = (item: string): void => {
+    if (item === 'Ajustes') {
+      void openSettings()
+      return
+    }
+    if (settingsAuthToken) {
+      void apiPostWithAuth('/api/auth/logout', {}, settingsAuthToken).catch((err) => {
+        setNotice(err instanceof Error ? `Ajustes cerrados; no se pudo cerrar la sesión: ${err.message}` : 'Ajustes cerrados; no se pudo cerrar la sesión')
+      })
+    }
+    setSettingsAuthToken(null)
+    setSettingsUnlocked(false)
     setActive(item)
     setNotice('')
   }
@@ -112,7 +172,7 @@ export default function POSApp(): React.JSX.Element {
           <button
             type="button"
             className="pos-settings-button"
-            onClick={() => onNav('Ajustes')}
+            onClick={() => void openSettings()}
             aria-label="Ajustes"
             aria-current={active === 'Ajustes' ? 'page' : undefined}
             title="Ajustes"
@@ -159,9 +219,54 @@ export default function POSApp(): React.JSX.Element {
           <SettingsScreen
             onNotice={setNotice}
             onCajaChange={setCaja}
+            authToken={settingsAuthToken}
+            onAuthToken={setSettingsAuthToken}
           />
         )}
       </main>
+      {settingsPinOpen && (
+        <Modal
+          title="PIN de Ajustes"
+          onClose={() => {
+            setSettingsPinOpen(false)
+            setSettingsPin('')
+          }}
+        >
+          <form onSubmit={(event) => void submitSettingsPin(event)} className="space-y-4">
+            <label className="block text-sm font-semibold text-zinc-700">
+              Ingresa el PIN de la pantalla de pedidos
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={settingsPin}
+                onChange={(event) => setSettingsPin(event.target.value)}
+                className="mt-2 w-full rounded-lg border border-zinc-300 px-3 py-2 font-normal"
+                autoFocus
+              />
+            </label>
+            {settingsPinError && <p className="text-sm text-red-700" role="alert">{settingsPinError}</p>}
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsPinOpen(false)
+                  setSettingsPin('')
+                }}
+                className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-bold text-zinc-700 hover:bg-zinc-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={settingsPinBusy || settingsPin.trim() === ''}
+                className="rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {settingsPinBusy ? 'Validando…' : 'Entrar'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   )
 }

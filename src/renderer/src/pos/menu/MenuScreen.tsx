@@ -54,7 +54,8 @@ export default function MenuScreen({ onNotice }: Props): React.JSX.Element {
         product: p,
         in_menu: entry !== undefined,
         price_override: entry?.price_override ?? null,
-        base_price: p.base_price
+        base_price: p.base_price,
+        price_by_size: p.price_by_size
       }
     })
     const categorySort = new Map(categories.map((c, i) => [c.name, i]))
@@ -296,35 +297,39 @@ export default function MenuScreen({ onNotice }: Props): React.JSX.Element {
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold text-zinc-800">{product.name}</div>
                       <div className="text-xs text-zinc-500">
-                        Precio base {fmtMoney(product.base_price)}
+                        {product.price_by_size ? 'Precio por tamaño' : `Precio base ${fmtMoney(product.base_price)}`}
                         {product.is_active === 0 && <span className="ml-2 text-amber-600">(inactivo)</span>}
                       </div>
                     </div>
-                    <label className="flex items-center gap-2 text-sm text-zinc-600">
-                      <span className="text-xs">Precio del día</span>
-                      <span className="relative">
-                        <span className="absolute top-2 left-2.5 text-xs text-zinc-400">$</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          placeholder={String(product.base_price)}
-                          defaultValue={price_override ?? ''}
-                          disabled={!in_menu || product.is_active === 0}
-                          onFocus={(e) => {
-                            overrideDrafts.current[product.id] = e.target.value
-                          }}
-                          onChange={(e) => {
-                            overrideDrafts.current[product.id] = e.target.value
-                          }}
-                          onBlur={() => commitOverride(product.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-                          }}
-                          className="w-24 rounded-lg border border-zinc-200 py-2 pr-2 pl-6 text-sm disabled:bg-zinc-100 disabled:text-zinc-400 focus:border-emerald-600 focus:outline-none"
-                        />
-                      </span>
-                    </label>
+                    {product.price_by_size ? (
+                      <span className="text-xs text-zinc-500">El precio se elige al seleccionar tamaño</span>
+                    ) : (
+                      <label className="flex items-center gap-2 text-sm text-zinc-600">
+                        <span className="text-xs">Precio del día</span>
+                        <span className="relative">
+                          <span className="absolute top-2 left-2.5 text-xs text-zinc-400">$</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            placeholder={String(product.base_price)}
+                            defaultValue={price_override ?? ''}
+                            disabled={!in_menu || product.is_active === 0}
+                            onFocus={(e) => {
+                              overrideDrafts.current[product.id] = e.target.value
+                            }}
+                            onChange={(e) => {
+                              overrideDrafts.current[product.id] = e.target.value
+                            }}
+                            onBlur={() => commitOverride(product.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                            }}
+                            className="w-24 rounded-lg border border-zinc-200 py-2 pr-2 pl-6 text-sm disabled:bg-zinc-100 disabled:text-zinc-400 focus:border-emerald-600 focus:outline-none"
+                          />
+                        </span>
+                      </label>
+                    )}
                   </div>
                 ))}
               </div>

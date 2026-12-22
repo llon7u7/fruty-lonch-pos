@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiPost } from '../shared/api'
 import { aplicarEscalaGuardada } from '../shared/accesibilidad'
 import { fmtMoney, todayISO } from '../shared/format'
@@ -25,11 +25,11 @@ export default function CompleterScreen(): React.JSX.Element {
   const [doneIds, setDoneIds] = useState<number[]>([])
   const [connected, setConnected] = useState(false)
 
-  const loadOrders = (): void => {
+  const loadOrders = useCallback((): void => {
     apiGet<OrderSummary[]>(`/api/orders?date=${todayISO()}&status=activos`)
       .then((list) => setOrders(list.filter((o) => o.kitchen).sort((a, b) => a.id - b.id)))
       .catch(() => setNotice('No se pudieron cargar los pedidos'))
-  }
+  }, [])
 
   /** Marca el pedido como "terminado" (anima la salida) y luego lo quita de la lista. */
   const retire = (id: number): void => {
@@ -47,6 +47,7 @@ export default function CompleterScreen(): React.JSX.Element {
     const unsubscribe = client.subscribe((msg: WsMessage) => {
       if (msg.type === 'connection') {
         setConnected(msg.status === 'open')
+        if (msg.status === 'open') loadOrders()
         return
       }
       if (msg.type === 'heartbeat') return
@@ -66,12 +67,22 @@ export default function CompleterScreen(): React.JSX.Element {
       }
     })
     client.connect()
+    const refreshWhenVisible = (): void => {
+      if (document.visibilityState === 'visible') loadOrders()
+    }
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    window.addEventListener('focus', refreshWhenVisible)
+    window.addEventListener('pageshow', refreshWhenVisible)
+    const timer = window.setInterval(refreshWhenVisible, 60000)
     return () => {
       unsubscribe()
       client.close()
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+      window.removeEventListener('focus', refreshWhenVisible)
+      window.removeEventListener('pageshow', refreshWhenVisible)
+      window.clearInterval(timer)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token])
+  }, [token, loadOrders])
 
   const login = async (): Promise<void> => {
     setBusy('login')

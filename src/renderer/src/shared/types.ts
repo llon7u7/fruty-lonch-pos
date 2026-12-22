@@ -9,6 +9,8 @@ export interface Product {
   id: number
   name: string
   base_price: number
+  price_by_size: boolean
+  price_option_group_id: number | null
   description: string
   image_path: string
   is_active: number
@@ -38,6 +40,7 @@ export interface FullOptionGroup {
   min_select: number
   max_select: number
   is_required: number
+  is_price_by_size: boolean
   items: Array<OptionItem & { sort: number }>
 }
 
@@ -49,6 +52,8 @@ export interface DailyMenuEditorRow {
   image_path: string
   category_name: string
   price: number
+  price_by_size: boolean
+  price_option_group_id: number | null
   price_override: number | null
   base_price: number
   sort: number
@@ -64,6 +69,8 @@ export interface DailyMenuItem {
   image_path: string
   category_name: string
   price: number
+  price_by_size: boolean
+  price_option_group_id: number | null
   sort: number
   option_groups: OptionGroup[]
 }

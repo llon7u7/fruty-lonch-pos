@@ -215,7 +215,7 @@ export default function SaleScreen(props: {
                   <span className="pos-dish-name">{item.name}</span>
                 </div>
                 <span className="pos-price">
-                  {fmtMoney(item.price, currency)}
+                  {item.price_by_size ? 'Por tamaño' : fmtMoney(item.price, currency)}
                 </span>
                 {item.option_groups.length > 0 && (
                   <span className="pos-dish-hint">Elegir opciones…</span>
@@ -445,7 +445,9 @@ function OptionsModal({ product, currency, onCancel, onConfirm }: OptionsModalPr
                     >
                       <span className="font-medium">{item.name}</span>
                       <span className={active ? 'text-emerald-100' : 'text-zinc-400'}>
-                        {item.price_delta > 0 ? `+${fmtMoney(item.price_delta, currency)}` : ''}
+                        {item.price_delta > 0
+                          ? `${product.price_by_size && product.price_option_group_id === group.id ? '' : '+'}${fmtMoney(item.price_delta, currency)}`
+                          : ''}
                       </span>
                     </button>
                   )

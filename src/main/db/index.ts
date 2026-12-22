@@ -32,6 +32,39 @@ export class Db {
   }
 
   private migrate(): void {
+    const optionGroupCols = this.all<{ name: string }>('PRAGMA table_info(option_groups)')
+    if (!optionGroupCols.some((c) => c.name === 'is_price_by_size')) {
+      this.exec('ALTER TABLE option_groups ADD COLUMN is_price_by_size INTEGER NOT NULL DEFAULT 0')
+    }
+    const productCols = this.all<{ name: string }>('PRAGMA table_info(products)')
+    if (!productCols.some((c) => c.name === 'price_by_size')) {
+      this.exec('ALTER TABLE products ADD COLUMN price_by_size INTEGER NOT NULL DEFAULT 0')
+    }
+    if (!productCols.some((c) => c.name === 'price_option_group_id')) {
+      this.exec('ALTER TABLE products ADD COLUMN price_option_group_id INTEGER')
+    }
+    this.run(
+      `UPDATE option_groups
+       SET is_price_by_size = 1
+       WHERE id IN (
+         SELECT pog.option_group_id
+         FROM product_option_groups pog
+         JOIN products p ON p.id = pog.product_id
+         WHERE p.price_by_size = 1 AND lower(trim(option_groups.name)) = 'tamaño'
+       )`
+    )
+    this.run(
+      `UPDATE products
+       SET price_option_group_id = (
+         SELECT pog.option_group_id
+         FROM product_option_groups pog
+         JOIN option_groups og ON og.id = pog.option_group_id
+         WHERE pog.product_id = products.id AND lower(trim(og.name)) = 'tamaño'
+         ORDER BY pog.sort
+         LIMIT 1
+       )
+       WHERE price_by_size = 1 AND price_option_group_id IS NULL`
+    )
     const categoryCols = this.all<{ name: string }>('PRAGMA table_info(categories)')
     if (!categoryCols.some((c) => c.name === 'is_daily_menu')) {
       this.exec('ALTER TABLE categories ADD COLUMN is_daily_menu INTEGER NOT NULL DEFAULT 1')
@@ -201,7 +234,8 @@ CREATE TABLE IF NOT EXISTS option_groups (
   name        TEXT NOT NULL,
   min_select  INTEGER NOT NULL DEFAULT 1,
   max_select  INTEGER NOT NULL DEFAULT 1,
-  is_required INTEGER NOT NULL DEFAULT 1
+  is_required INTEGER NOT NULL DEFAULT 1,
+  is_price_by_size INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS option_group_items (
@@ -217,6 +251,8 @@ CREATE TABLE IF NOT EXISTS products (
   name        TEXT NOT NULL,
   category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
   base_price  REAL NOT NULL DEFAULT 0,
+  price_by_size INTEGER NOT NULL DEFAULT 0,
+  price_option_group_id INTEGER,
   description TEXT DEFAULT '',
   image_path  TEXT DEFAULT '',
   is_active   INTEGER NOT NULL DEFAULT 1,

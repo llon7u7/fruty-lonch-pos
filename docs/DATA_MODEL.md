@@ -60,10 +60,12 @@ Grupos configurables que se anclan a un producto (p. ej. *Tamaño*, *Guarnicione
 - `min_select` / `max_select`: cuántas opciones debe/puede elegir el cliente.
 - `is_required`: obligatorio o prescindible.
 - Cada `option_group_items` tiene `price_delta` (incremento de precio al elegir esa opción).
+- `option_groups.is_price_by_size`: marca el grupo que puede definir el precio completo por tamaño, sin precio base; requiere selección única y un precio mayor que cero en cada opción.
 
 ## 4. products y product_option_groups
 
 - `products.base_price`: precio sin opciones y sin IVA.
+- `products.price_by_size`: cuando vale `1`, no hay precio base y `price_option_group_id` identifica el grupo marcado con `is_price_by_size` que define el precio completo de cada tamaño.
 - `product_option_groups` es la tabla puente **n:m** producto↔grupo de opciones.
 
 ## 5. daily_menu
@@ -79,7 +81,7 @@ Qué se vende cada día y a qué precio.
 `UNIQUE(product_id, sell_date)` ⇐ un producto solo se da de alta una vez por fecha.
 Índice por `sell_date` (para montar el menú por día).
 
-**Regla de precio vendido**: `price_override ?? base_price` + Σ `price_delta` de opciones.
+**Regla de precio vendido**: para productos normales, `price_override ?? base_price` + Σ `price_delta` de opciones. Para `price_by_size = 1`, el precio base y el precio del día son cero; el precio elegido en `price_option_group_id` es el importe completo y las opciones de otros grupos se suman como extras.
 
 ## 6. shifts (turnos)
 

@@ -62,25 +62,18 @@ export default function PaymentModal(props: {
     return list
   }, [enabled, cashReceived, cardAmount, transferAmount, dollarAmount, remaining, notaAmount])
 
-  const toggle = (m: PaymentMethod): void => {
-    const turningOn = !enabled[m]
-    if (m === 'nota') {
-      setEnabled(
-        turningOn
-          ? { cash: false, card: false, transfer: false, nota: true, dollar: false }
-          : { cash: true, card: false, transfer: false, nota: false, dollar: false }
-      )
-      if (turningOn) setCashReceived(0)
-      return
-    }
-    const next = { ...enabled, [m]: turningOn }
-    if (turningOn) next.nota = false
-    if (!turningOn) {
-      if (m === 'card') setCardAmount(0)
-      if (m === 'transfer') setTransferAmount(0)
-      if (m === 'dollar') setDollarAmount(0)
-    }
-    setEnabled(next)
+  const selectMethod = (m: PaymentMethod): void => {
+    setEnabled({
+      cash: m === 'cash',
+      card: m === 'card',
+      transfer: m === 'transfer',
+      nota: m === 'nota',
+      dollar: m === 'dollar'
+    })
+    setCardAmount(0)
+    setTransferAmount(0)
+    setCashReceived(0)
+    setDollarAmount(0)
   }
 
   return (
@@ -94,7 +87,13 @@ export default function PaymentModal(props: {
         {(Object.keys(METHOD_LABELS) as PaymentMethod[]).map((m) => (
           <div key={m} className={`pos-method${enabled[m] ? ' is-on' : ''}`}>
             <label className="flex items-center gap-2 text-sm font-semibold text-zinc-800">
-              <input type="checkbox" checked={enabled[m]} onChange={() => toggle(m)} className="h-4 w-4" />
+              <input
+                type="radio"
+                name="payment-method"
+                checked={enabled[m]}
+                onChange={() => selectMethod(m)}
+                className="h-4 w-4"
+              />
               {METHOD_LABELS[m]}
             </label>
             {enabled[m] && m === 'cash' && (
