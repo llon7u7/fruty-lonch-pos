@@ -8,6 +8,7 @@ import { getSettings } from './settings'
 import { PrinterService } from './printer'
 import { createApiRouter, type ServerDirs } from './api'
 import { WsHub } from './hub'
+import { startRemotePanel } from './remote'
 
 export { WsHub, type ServerDirs }
 export const DEFAULT_PORT = 4780
@@ -105,6 +106,7 @@ export function startServer(dirs: ServerDirs, port = DEFAULT_PORT): Promise<Runn
         }
       })
       server.listen(port + attempt, '0.0.0.0', () => {
+        startRemotePanel(dirs.dataDir)
         resolve({
           port: port + attempt,
           server,

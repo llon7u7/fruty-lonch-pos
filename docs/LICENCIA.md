@@ -102,6 +102,23 @@ consolas interactivas) sino un programa de verdad, para que no dé "command not 
 Avisa si el código **no** trae llave de administración (esa caja se quedaría sin poder bloquearse
 desde afuera) o si trae una distinta a la de `llave-admin.txt`.
 
+#### Renovar sin ir al restaurante
+
+Genera el código en la laptop que guarda la llave privada y actívalo directamente en Caja 1 por
+Tailscale. Por ejemplo, para renovar un mes:
+
+```bash
+node scripts/generar-licencia.cjs --cliente "Fruty Lonch" --meses 1
+licencia --activar "FRUTY-CÓDIGO-COMPLETO" --servidor http://100.x.x.x:4780
+licencia --estado --servidor http://100.x.x.x:4780
+```
+
+En el segundo comando reemplaza `100.x.x.x` por la IP de Tailscale de Caja 1 y pega el código
+completo generado en el primero, respetando mayúsculas y minúsculas. Se pueden emitir varios meses
+con `--meses 3`, por ejemplo. No agregues `--llave-admin` en una renovación normal: la llave que
+ya está instalada se conserva. `--desbloquear` solo quita una suspensión; no renueva la fecha de
+vigencia. La renovación requiere activar un código firmado nuevo.
+
 El script hace todo solo:
 
 1. busca la caja en `tailscale status` (la que tenga "caja" en el nombre) y guarda su IP en
