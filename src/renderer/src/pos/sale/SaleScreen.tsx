@@ -42,6 +42,7 @@ export default function SaleScreen(props: {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [cart, setCart] = useState<CartLine[]>([])
   const [categoryFilter, setCategoryFilter] = useState('')
+  const [searchTerm, setSearchTerm] = useState('')
   const [notes, setNotes] = useState('')
   const [applyIva, setApplyIva] = useState(false)
   const [choosing, setChoosing] = useState<DailyMenuItem | null>(null)
@@ -102,6 +103,10 @@ export default function SaleScreen(props: {
   }, [menu])
 
   const visible = categoryFilter === '' ? menu : (categories.find(([n]) => n === categoryFilter) ?? [null, []])[1]
+  const searchQuery = searchTerm.trim().toLocaleLowerCase()
+  const filteredVisible = searchQuery
+    ? visible.filter((item) => item.name.toLocaleLowerCase().includes(searchQuery))
+    : visible
 
   const addToCart = (product: DailyMenuItem, selections: Array<{ option_group_id: number; item_ids: number[]; names: string[]; delta: number }>): void => {
     setCart((prev) => {
@@ -170,34 +175,46 @@ export default function SaleScreen(props: {
     <div className="pos-venta flex h-full gap-4 p-6">
       <section className="pos-card has-tag mt-4 mb-2 flex min-w-0 flex-1 flex-col" data-tone="0">
         <span className="pos-tag">Menú de hoy</span>
-        <div className="mb-4 flex items-center justify-end gap-3">
-          <div className="flex flex-wrap justify-end gap-1.5">
-            <button
-              onClick={() => setCategoryFilter('')}
-              className={`rounded-full px-3 py-1 text-sm font-medium transition ${
-                categoryFilter === '' ? 'bg-emerald-800 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-              }`}
-            >
-              Todos
-            </button>
-            {categories.map(([cat]) => (
+        <div className="mb-4 flex flex-col gap-3">
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Buscar platillo..."
+            aria-label="Buscar platillo"
+            className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+          />
+          <div className="w-full overflow-x-auto pb-1">
+            <div className="flex w-max min-w-full justify-start gap-1.5">
               <button
-                key={cat}
-                onClick={() => setCategoryFilter(cat === categoryFilter ? '' : cat)}
+                onClick={() => setCategoryFilter('')}
                 className={`rounded-full px-3 py-1 text-sm font-medium transition ${
-                  categoryFilter === cat ? 'bg-emerald-800 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                }`}
+                  categoryFilter === '' ? 'bg-emerald-800 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                } shrink-0`}
               >
-                {cat}
+                Todos
               </button>
-            ))}
+              {categories.map(([cat]) => (
+                <button
+                  key={cat}
+                  onClick={() => setCategoryFilter(cat === categoryFilter ? '' : cat)}
+                  className={`rounded-full px-3 py-1 text-sm font-medium transition ${
+                    categoryFilter === cat ? 'bg-emerald-800 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                  } shrink-0`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         {menu.length === 0 ? (
           <p className="py-10 text-center text-sm text-zinc-400">El menú de hoy no está cargado.</p>
+        ) : filteredVisible.length === 0 ? (
+          <p className="py-10 text-center text-sm text-zinc-400">No se encontraron platillos.</p>
         ) : (
           <div className="grid flex-1 auto-rows-min grid-cols-2 gap-3 overflow-y-auto xl:grid-cols-3">
-            {visible.map((item, idx) => (
+            {filteredVisible.map((item, idx) => (
               <button
                 key={item.daily_id}
                 onClick={() => (item.option_groups.length > 0 ? setChoosing(item) : addToCart(item, []))}

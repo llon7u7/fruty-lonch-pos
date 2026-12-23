@@ -146,6 +146,9 @@ Ajustes) se aplica al cobro; cambiarla afecta únicamente las ventas nuevas.
 - El único candado que queda es el **PIN de completado**: el setting `orders_complete_pin` lo pide
   `POST /api/auth/login` y el token que devuelve (vive en memoria, expira) es lo único que acepta
   `POST /api/orders/:id/complete`. Sin ese PIN la pantalla de cocina no marca pedidos.
+- En la caja, la pestaña Pedidos usa `POST /api/orders/:id/complete-at-register` sin PIN, pero
+  exige que la solicitud identifique una caja activa mediante `x-fruty-terminal`. Ambas rutas
+  aplican la misma validación y cambio de estado.
 - Ese PIN se guarda en `settings` como `orders_complete_pin_hash` = `sal:scrypt(pin)`, nunca en
   claro, y `GET /api/settings` no lo devuelve (solo `orders_complete_pin_set`: hay uno puesto o no).
   Ajustes manda el PIN nuevo por `PUT /api/settings` y el servidor lo hashea.

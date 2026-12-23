@@ -2437,11 +2437,7 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     ok(res, orderSummary(db, id))
   })
 
-  router.post('/orders/:id/complete', (req, res) => {
-    if (!sessionFor(req)) {
-      fail(res, 401, 'No autorizado: inicia sesión desde la pantalla de completado')
-      return
-    }
+  const markOrderComplete = (req: Request, res: Response): void => {
     const id = asInt(req.params.id)
     if (id === null) {
       fail(res, 400, 'Identificador inválido')
@@ -2474,6 +2470,22 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     const updated = orderSummary(db, id)
     hub.broadcast({ type: 'order_completed', data: updated })
     ok(res, updated)
+  }
+
+  router.post('/orders/:id/complete', (req, res) => {
+    if (!sessionFor(req)) {
+      fail(res, 401, 'No autorizado: inicia sesión desde la pantalla de completado')
+      return
+    }
+    markOrderComplete(req, res)
+  })
+
+  router.post('/orders/:id/complete-at-register', (req, res) => {
+    if (!registerOf(db, req)) {
+      fail(res, 403, 'Selecciona una caja activa para completar el pedido')
+      return
+    }
+    markOrderComplete(req, res)
   })
 
   router.post('/orders/:id/deliver', (req, res) => {

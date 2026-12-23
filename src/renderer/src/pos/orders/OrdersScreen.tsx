@@ -58,6 +58,19 @@ export default function OrdersScreen({ onNotice }: { onNotice: (message: string)
     }
   }
 
+  const complete = async (order: OrderSummary): Promise<void> => {
+    setBusy(order.id)
+    try {
+      await apiPost(`/api/orders/${order.id}/complete-at-register`)
+      onNotice(`Pedido #${order.order_number} marcado como completado`)
+      load()
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'No se pudo completar el pedido')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const pending = orders.filter((o) => o.status === 'pendiente')
   const ready = orders.filter((o) => o.status === 'completado')
 
@@ -67,7 +80,7 @@ export default function OrdersScreen({ onNotice }: { onNotice: (message: string)
         <div>
           <h2 className="pos-title">Pedidos</h2>
           <p className="mt-1 text-sm text-zinc-500">
-            La cocina marca el pedido como completado y tú lo entregas aquí. Al entregarlo desaparece de la pantalla de la cocina.
+            Si cocina no puede marcar un pedido como completado, puedes hacerlo aquí desde la caja. Después podrás entregarlo.
           </p>
         </div>
 
@@ -92,6 +105,7 @@ export default function OrdersScreen({ onNotice }: { onNotice: (message: string)
                 order={order}
                 busy={busy === order.id}
                 onDeliver={() => void deliver(order)}
+                onComplete={() => void complete(order)}
                 onPrint={() => void print(order, false)}
                 onReprint={() => void print(order, true)}
               />
@@ -123,12 +137,14 @@ function Row({
   order,
   busy,
   onDeliver,
+  onComplete,
   onPrint,
   onReprint
 }: {
   order: OrderSummary
   busy: boolean
   onDeliver: () => void
+  onComplete?: () => void
   onPrint: () => void
   onReprint: () => void
 }): React.JSX.Element {
@@ -193,7 +209,14 @@ function Row({
             {busy ? 'Marcando…' : 'Entregado'}
           </button>
         ) : (
-          <span className="text-xs font-semibold text-zinc-400">Esperando cocina</span>
+          <button
+            type="button"
+            onClick={onComplete}
+            disabled={busy}
+            className="rounded-lg bg-emerald-800 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            Marcar completado
+          </button>
         )}
       </div>
     </article>
