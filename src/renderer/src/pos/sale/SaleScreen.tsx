@@ -445,6 +445,16 @@ function OptionsModal({ product, currency, onCancel, onConfirm }: OptionsModalPr
                   {left > 0 && <span className="ml-1 text-amber-600">· faltan {left}</span>}
                 </span>
               </div>
+              {group.source_category_id !== null && (
+                <p className="mb-2 text-xs text-zinc-500">
+                  Elige el guisado para este taco. Para agregar tacos con distintos guisados, selecciónalos por separado.
+                </p>
+              )}
+              {group.items.length === 0 && (
+                <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+                  No hay productos activos de esta categoría en el menú del día.
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 {group.items.map((item) => {
                   const active = chosen.includes(item.id)

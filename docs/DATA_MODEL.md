@@ -52,6 +52,7 @@ Ajustes antes de imprimir tickets que deban incluir esos datos.
 | id | PK | |
 | name | TEXT | Guisados, Tacos, Lonches, Bebidas, Tiendita… |
 | sort | INT | orden de aparición |
+| is_daily_menu | INT | si sus productos se incluyen como menú diario |
 
 ## 3. option_groups y option_group_items
 
@@ -61,6 +62,7 @@ Grupos configurables que se anclan a un producto (p. ej. *Tamaño*, *Guarnicione
 - `is_required`: obligatorio o prescindible.
 - Cada `option_group_items` tiene `price_delta` (incremento de precio al elegir esa opción).
 - `option_groups.is_price_by_size`: marca el grupo que puede definir el precio completo por tamaño, sin precio base; requiere selección única y un precio mayor que cero en cada opción.
+- `option_groups.source_category_id`: cuando apunta a una categoría del menú diario, las opciones se generan con sus productos activos incluidos en `daily_menu` para esa fecha. Se elige una opción y no se cobra extra; el nombre elegido se guarda como snapshot en el pedido.
 
 ## 4. products y product_option_groups
 

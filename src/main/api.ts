@@ -82,6 +82,93 @@ function notaSummaryOfShift(db: Db, shiftId: number): NotaSummaryRow[] {
   }))
 }
 
+interface CashCutSnapshot {
+  shift: {
+    id: number
+    opened_at: string
+    closed_at: string | null
+    cashier_name: string
+    opening_cash: number
+    closing_declared: number | null
+    status: string
+  }
+  sales: { orders: number; total: number }
+  byMethod: Array<{ method: string; total: number; usd_total: number; usd_change: number }>
+  notaSummary: NotaSummaryRow[]
+  supplierPayments: SupplierPaymentRow[]
+  cashSales: number
+  dollarSales: number
+  dollarUsd: number
+  dollarChange: number
+  cashOut: number
+  expectedCash: number
+  declaredCash: number | null
+  variance: number | null
+}
+
+function cashCutOfShift(db: Db, shiftId: number): CashCutSnapshot | null {
+  const shift = db.get<CashCutSnapshot['shift'] & { cut_snapshot: string | null }>(
+    'SELECT id, opened_at, closed_at, cashier_name, opening_cash, closing_declared, status, cut_snapshot FROM shifts WHERE id = ?',
+    shiftId
+  )
+  if (!shift) return null
+  if (shift.cut_snapshot !== null) {
+    const parsed: unknown = JSON.parse(shift.cut_snapshot)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !('shift' in parsed) || !('byMethod' in parsed)) {
+      throw new Error(`El corte guardado del turno ${shiftId} no tiene un formato válido`)
+    }
+    return parsed as CashCutSnapshot
+  }
+  const byMethod = db.all<CashCutSnapshot['byMethod'][number]>(
+    `SELECT p.method, COALESCE(SUM(p.amount), 0) AS total, COALESCE(SUM(p.usd_amount), 0) AS usd_total,
+            COALESCE(SUM(p.change_mxn), 0) AS usd_change
+       FROM payments p JOIN orders o ON o.id = p.order_id
+      WHERE o.shift_id = ? AND o.status IN ${PAID_STATUSES} GROUP BY p.method`,
+    shiftId
+  ).map((row) => ({
+    method: row.method,
+    total: Number(row.total),
+    usd_total: Number(row.usd_total),
+    usd_change: Number(row.usd_change)
+  }))
+  const sales = db.get<{ orders: number; total: number }>(
+    `SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS total
+       FROM orders WHERE shift_id = ? AND status IN ${PAID_STATUSES}`,
+    shiftId
+  )
+  const supplierPayments = supplierPaymentsOfShift(db, shiftId)
+  const notaSummary = notaSummaryOfShift(db, shiftId)
+  const totalOf = (method: string): number => byMethod.find((row) => row.method === method)?.total ?? 0
+  const cashSales = totalOf('cash')
+  const dollarSales = totalOf('dollar')
+  const dollarPayment = byMethod.find((row) => row.method === 'dollar')
+  const dollarUsd = dollarPayment?.usd_total ?? 0
+  const dollarChange = dollarPayment?.usd_change ?? 0
+  const cashOut = supplierPayments.filter((row) => row.method === 'cash').reduce((sum, row) => sum + row.amount, 0)
+  const expectedCash = round2(Number(shift.opening_cash) + cashSales + dollarSales - cashOut)
+  const declaredCash = shift.closing_declared === null ? null : Number(shift.closing_declared)
+  return {
+    shift: {
+      ...shift,
+      id: Number(shift.id),
+      opening_cash: Number(shift.opening_cash),
+      closing_declared: declaredCash
+    },
+    sales: { orders: Number(sales?.orders ?? 0), total: Number(sales?.total ?? 0) },
+    byMethod,
+    notaSummary,
+    supplierPayments,
+    cashSales,
+    dollarSales,
+    dollarUsd,
+    dollarChange,
+    cashOut,
+    expectedCash,
+    declaredCash,
+    variance: declaredCash === null ? null : round2(declaredCash - expectedCash)
+  }
+}
+
 function ok(res: Response, data: unknown): void {
   res.json({ ok: true, data })
 }
@@ -167,6 +254,7 @@ interface OptionGroupRow {
   max_select: number
   is_required: number
   is_price_by_size: number
+  source_category_id: number | null
 }
 
 interface OptionItemRow {
@@ -208,10 +296,11 @@ function listOptionGroups(db: Db): Array<{
   max_select: number
   is_required: boolean
   is_price_by_size: boolean
+  source_category_id: number | null
   items: Array<{ id: number; name: string; price_delta: number; sort: number }>
 }> {
   const groups = db.all<OptionGroupRow>(
-    'SELECT id, name, min_select, max_select, is_required, is_price_by_size FROM option_groups ORDER BY id'
+    'SELECT id, name, min_select, max_select, is_required, is_price_by_size, source_category_id FROM option_groups ORDER BY id'
   )
   if (groups.length === 0) return []
   const ids = groups.map((g) => g.id)
@@ -235,12 +324,13 @@ function listOptionGroups(db: Db): Array<{
 }
 
 interface DailyMenuRow {
-  daily_id: number
+  daily_id: number | null
   price_override: number | null
   base_price: number
   price_by_size: number
   price_option_group_id: number | null
   product_id: number
+  category_id: number | null
   name: string
   description: string
   image_path: string
@@ -270,13 +360,14 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
     min_select: number
     max_select: number
     is_required: boolean
+    source_category_id: number | null
     items: Array<{ id: number; name: string; price_delta: number }>
   }>
 }> {
   const activeFilter = includeInactive ? '' : 'AND p.is_active = 1'
   const permanentFilter = includePermanent ? '' : 'AND c.is_daily_menu = 1'
   const rows = db.all<DailyMenuRow>(
-    `SELECT dm.id AS daily_id, dm.price_override, p.id AS product_id, p.name, p.description,
+    `SELECT dm.id AS daily_id, dm.price_override, p.id AS product_id, p.category_id, p.name, p.description,
             p.image_path, p.sort, p.base_price, p.price_by_size, p.price_option_group_id,
             p.is_active, c.name AS category_name
     FROM products p
@@ -295,7 +386,8 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
   if (productIds.length > 0) {
     const inClause = productIds.map(() => '?').join(',')
     const groups = db.all<OptionGroupRow & { product_id: number }>(
-      `SELECT pog.product_id, og.id, og.name, og.min_select, og.max_select, og.is_required, og.is_price_by_size
+      `SELECT pog.product_id, og.id, og.name, og.min_select, og.max_select, og.is_required,
+              og.is_price_by_size, og.source_category_id
        FROM product_option_groups pog
        JOIN option_groups og ON og.id = pog.option_group_id
        WHERE pog.product_id IN (${inClause})
@@ -321,13 +413,27 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
     }
     for (const g of groups) {
       const list = groupsByProduct.get(g.product_id) ?? []
+      const items =
+        g.source_category_id === null
+          ? itemsByGroup.get(g.id) ?? []
+          : rows.filter(
+              (row) =>
+                row.category_id === g.source_category_id &&
+                row.daily_id !== null &&
+                row.is_active === 1
+            ).map((row) => ({
+              id: row.product_id,
+              name: row.name,
+              price_delta: 0
+            }))
       list.push({
         id: g.id,
         name: g.name,
         min_select: g.min_select,
         max_select: g.max_select,
         is_required: g.is_required === 1,
-        items: (itemsByGroup.get(g.id) ?? []).map((i) => ({
+        source_category_id: g.source_category_id,
+        items: items.map((i) => ({
           id: i.id,
           name: i.name,
           price_delta: i.price_delta
@@ -356,7 +462,7 @@ function buildDailyMenu(db: Db, date: string, includeInactive: boolean, includeP
   }))
 }
 
-function validateOptionGroupShape(body: unknown): { name: string; minSelect: number; maxSelect: number; isRequired: boolean; isPriceBySize: boolean; items: Array<{ name: string; priceDelta: number }> } | null {
+function validateOptionGroupShape(body: unknown): { name: string; minSelect: number; maxSelect: number; isRequired: boolean; isPriceBySize: boolean; sourceCategoryId: number | null; items: Array<{ name: string; priceDelta: number }> } | null {
   if (!body || typeof body !== 'object') return null
   const b = body as Record<string, unknown>
   const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim() : undefined
@@ -364,8 +470,13 @@ function validateOptionGroupShape(body: unknown): { name: string; minSelect: num
   const maxSelect = asInt(b.max_select) ?? 1
   const isRequired = b.is_required === true || b.is_required === 1
   const isPriceBySize = b.is_price_by_size === true
+  const sourceCategoryId =
+    b.source_category_id === undefined || b.source_category_id === null || b.source_category_id === ''
+      ? null
+      : asInt(b.source_category_id)
   if (!name) return null
   if (minSelect < 0 || maxSelect < 1 || minSelect > maxSelect) return null
+  if (b.source_category_id !== undefined && b.source_category_id !== null && b.source_category_id !== '' && sourceCategoryId === null) return null
   if (!Array.isArray(b.items)) return null
   const items: Array<{ name: string; priceDelta: number }> = []
   for (const raw of b.items) {
@@ -380,7 +491,13 @@ function validateOptionGroupShape(body: unknown): { name: string; minSelect: num
   ) {
     return null
   }
-  return { name, minSelect, maxSelect, isRequired, isPriceBySize, items }
+  if (
+    sourceCategoryId !== null &&
+    (minSelect !== 1 || maxSelect !== 1 || !isRequired || isPriceBySize || items.length !== 0)
+  ) {
+    return null
+  }
+  return { name, minSelect, maxSelect, isRequired, isPriceBySize, sourceCategoryId, items }
 }
 
 function todayLocalISO(): string {
@@ -1156,14 +1273,25 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Revisa el grupo: nombre obligatorio y rango de selección válido (mín ≤ máx)')
       return
     }
+    if (
+      shape.sourceCategoryId !== null &&
+      db.get<{ is_daily_menu: number }>(
+        'SELECT is_daily_menu FROM categories WHERE id = ?',
+        shape.sourceCategoryId
+      )?.is_daily_menu !== 1
+    ) {
+      fail(res, 400, 'Selecciona una categoría activa del menú del día para las opciones dinámicas')
+      return
+    }
     const id = db.withTransaction(() => {
       const r = db.run(
-        'INSERT INTO option_groups (name, min_select, max_select, is_required, is_price_by_size) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO option_groups (name, min_select, max_select, is_required, is_price_by_size, source_category_id) VALUES (?, ?, ?, ?, ?, ?)',
         shape.name,
         shape.minSelect,
         shape.maxSelect,
         shape.isRequired ? 1 : 0,
-        shape.isPriceBySize ? 1 : 0
+        shape.isPriceBySize ? 1 : 0,
+        shape.sourceCategoryId
       )
       const groupId = Number(r.lastInsertRowid)
       shape.items.forEach((item, index) => {
@@ -1197,6 +1325,16 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Revisa el grupo: nombre obligatorio y rango de selección válido (mín ≤ máx)')
       return
     }
+    if (
+      shape.sourceCategoryId !== null &&
+      db.get<{ is_daily_menu: number }>(
+        'SELECT is_daily_menu FROM categories WHERE id = ?',
+        shape.sourceCategoryId
+      )?.is_daily_menu !== 1
+    ) {
+      fail(res, 400, 'Selecciona una categoría activa del menú del día para las opciones dinámicas')
+      return
+    }
     const requiredBySizePricedProducts = db.get<{ count: number }>(
       `SELECT COUNT(*) AS count
        FROM product_option_groups pog
@@ -1220,12 +1358,13 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
     }
     db.withTransaction(() => {
       db.run(
-        'UPDATE option_groups SET name = ?, min_select = ?, max_select = ?, is_required = ?, is_price_by_size = ? WHERE id = ?',
+        'UPDATE option_groups SET name = ?, min_select = ?, max_select = ?, is_required = ?, is_price_by_size = ?, source_category_id = ? WHERE id = ?',
         shape.name,
         shape.minSelect,
         shape.maxSelect,
         shape.isRequired ? 1 : 0,
         shape.isPriceBySize ? 1 : 0,
+        shape.sourceCategoryId,
         id
       )
       db.run('DELETE FROM option_group_items WHERE group_id = ?', id)
@@ -1767,9 +1906,15 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       return
     }
     const closedAt = new Date().toISOString()
-    db.run('UPDATE shifts SET closed_at = ?, closing_declared = ?, status = ? WHERE id = ?', closedAt, declared, 'closed', id)
-    db.run('INSERT INTO activity_log (created_at, type, message) VALUES (?, ?, ?)', closedAt, 'turno', `Turno cerrado por ${shift.cashier_name}`)
-    ok(res, db.get('SELECT id, opened_at, closed_at, cashier_name, opening_cash, closing_declared, status FROM shifts WHERE id = ?', id))
+    const closed = db.withTransaction(() => {
+      db.run('UPDATE shifts SET closed_at = ?, closing_declared = ?, status = ? WHERE id = ?', closedAt, declared, 'closed', id)
+      const snapshot = cashCutOfShift(db, id)
+      if (!snapshot) throw new Error(`No se pudo guardar el corte del turno ${id}`)
+      db.run('UPDATE shifts SET cut_snapshot = ? WHERE id = ?', JSON.stringify(snapshot), id)
+      db.run('INSERT INTO activity_log (created_at, type, message) VALUES (?, ?, ?)', closedAt, 'turno', `Turno cerrado por ${shift.cashier_name}`)
+      return db.get('SELECT id, opened_at, closed_at, cashier_name, opening_cash, closing_declared, status FROM shifts WHERE id = ?', id)
+    })
+    ok(res, closed)
   })
 
   router.get('/suppliers', (req, res) => {
@@ -2020,36 +2165,12 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'El turno es obligatorio')
       return
     }
-    const shift = db.get('SELECT id, opened_at, closed_at, cashier_name, opening_cash, closing_declared, status FROM shifts WHERE id = ?', shiftId)
-    if (!shift) {
+    const cut = cashCutOfShift(db, shiftId)
+    if (!cut) {
       fail(res, 404, 'Turno no encontrado')
       return
     }
-    const byMethod = db.all<{ method: string; total: number; usd_total: number; usd_change: number }>(`SELECT p.method, COALESCE(SUM(p.amount), 0) AS total, COALESCE(SUM(p.usd_amount), 0) AS usd_total, COALESCE(SUM(p.change_mxn), 0) AS usd_change FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? AND o.status IN ${PAID_STATUSES} GROUP BY p.method`, shiftId)
-    const cashSales = (byMethod as Array<{ method: string; total: number }>).find((row) => row.method === 'cash')?.total ?? 0
-    const dollarPayment = byMethod.find((row) => row.method === 'dollar')
-    const dollarSales = dollarPayment?.total ?? 0
-    const dollarUsd = dollarPayment?.usd_total ?? 0
-    const dollarChange = dollarPayment?.usd_change ?? 0
-    const supplierPayments = supplierPaymentsOfShift(db, shiftId)
-    const notaSummary = notaSummaryOfShift(db, shiftId)
-    const cashOut = supplierPayments.filter((row) => row.method === 'cash').reduce((sum, row) => sum + row.amount, 0)
-    const expectedCash = round2(Number((shift as { opening_cash: number }).opening_cash) + cashSales + dollarSales - cashOut)
-    const declared = (shift as { closing_declared: number | null }).closing_declared
-    ok(res, {
-      shift,
-      byMethod,
-      notaSummary,
-      cashSales,
-      dollarSales,
-      dollarUsd,
-      dollarChange,
-      supplierPayments,
-      cashOut,
-      expectedCash,
-      declaredCash: declared,
-      variance: declared === null ? null : round2(Number(declared) - expectedCash)
-    })
+    ok(res, cut)
   })
 
   router.post('/shifts/:id/print', async (req, res) => {
@@ -2058,23 +2179,14 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       fail(res, 400, 'Identificador inválido')
       return
     }
-    const shift = db.get<{ id: number; opened_at: string; closed_at: string | null; cashier_name: string; opening_cash: number; closing_declared: number | null }>('SELECT id, opened_at, closed_at, cashier_name, opening_cash, closing_declared FROM shifts WHERE id = ?', id)
-    if (!shift) {
+    const cut = cashCutOfShift(db, id)
+    if (!cut) {
       fail(res, 404, 'Turno no encontrado')
       return
     }
-    const byMethod = db.all<{ method: string; amount: number; usd_amount: number; usd_change: number }>(`SELECT p.method, COALESCE(SUM(p.amount), 0) AS amount, COALESCE(SUM(p.usd_amount), 0) AS usd_amount, COALESCE(SUM(p.change_mxn), 0) AS usd_change FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.shift_id = ? AND o.status IN ${PAID_STATUSES} GROUP BY p.method`, id)
-    const cashSales = byMethod.find((row) => row.method === 'cash')?.amount ?? 0
-    const dollarPayment = byMethod.find((row) => row.method === 'dollar')
-    const dollarSales = dollarPayment?.amount ?? 0
-    const dollarUsd = dollarPayment?.usd_amount ?? 0
-    const dollarChange = dollarPayment?.usd_change ?? 0
-    const supplierPayments = supplierPaymentsOfShift(db, id)
-    const notaSummary = notaSummaryOfShift(db, id)
-    const cashOut = supplierPayments.filter((row) => row.method === 'cash').reduce((sum, row) => sum + row.amount, 0)
-    const expectedCash = round2(Number(shift.opening_cash) + cashSales + dollarSales - cashOut)
+    const shift = cut.shift
     const settings = getSettings(db)
-    const salesTotal = byMethod.reduce((sum, row) => sum + row.amount, 0)
+    const salesTotal = cut.byMethod.reduce((sum, row) => sum + row.total, 0)
     const ticket = buildTicket({
       brand: settings.brand_name,
       legal_name: settings.legal_name,
@@ -2088,19 +2200,19 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       total: salesTotal,
       received: 0,
       items: [],
-      payments: byMethod.map((row) => ({ method: row.method, amount: row.amount, usd_amount: row.usd_amount || null, change_mxn: row.usd_change || null })),
+      payments: cut.byMethod.map((row) => ({ method: row.method, amount: row.total, usd_amount: row.usd_total || null, change_mxn: row.usd_change || null })),
       kind: 'corte',
-      notaSummary,
-      supplierPayments: supplierPayments.map((row) => ({ name: row.supplier_name, method: row.method, amount: row.amount, concept: row.concept })),
+      notaSummary: cut.notaSummary,
+      supplierPayments: cut.supplierPayments.map((row) => ({ name: row.supplier_name, method: row.method, amount: row.amount, concept: row.concept })),
       cash: {
-        opening: Number(shift.opening_cash),
-        sales: cashSales,
-        dollarSales,
-        dollarUsd,
-        dollarChange,
-        out: cashOut,
-        expected: expectedCash,
-        declared: shift.closing_declared === null ? null : Number(shift.closing_declared)
+        opening: shift.opening_cash,
+        sales: cut.cashSales,
+        dollarSales: cut.dollarSales,
+        dollarUsd: cut.dollarUsd,
+        dollarChange: cut.dollarChange,
+        out: cut.cashOut,
+        expected: cut.expectedCash,
+        declared: cut.declaredCash
       }
     }, settings.printer.widthMM)
     ok(res, await printer.printTicket(ticket))
@@ -2169,7 +2281,14 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
 
       const groups = new Map<
         number,
-        { name: string; min: number; max: number; required: boolean; items: Map<number, { name: string; delta: number }> }
+        {
+          name: string
+          min: number
+          max: number
+          required: boolean
+          sourceCategoryId: number | null
+          items: Map<number, { name: string; delta: number }>
+        }
       >()
       const rows = db.all<{
         group_id: number
@@ -2177,11 +2296,13 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
         min_select: number
         max_select: number
         is_required: number
+        source_category_id: number | null
         item_id: number | null
         item_name: string | null
         item_delta: number | null
       }>(
         `SELECT pog.option_group_id AS group_id, og.name AS group_name, og.min_select, og.max_select, og.is_required,
+                og.source_category_id,
                 oi.id AS item_id, oi.name AS item_name, oi.price_delta AS item_delta
          FROM product_option_groups pog
          JOIN option_groups og ON og.id = pog.option_group_id
@@ -2193,11 +2314,35 @@ export function createApiRouter(db: Db, dirs: ServerDirs, printer: PrinterServic
       for (const r of rows) {
         let g = groups.get(r.group_id)
         if (!g) {
-          g = { name: r.group_name, min: r.min_select, max: r.max_select, required: r.is_required === 1, items: new Map() }
+          g = {
+            name: r.group_name,
+            min: r.min_select,
+            max: r.max_select,
+            required: r.is_required === 1,
+            sourceCategoryId: r.source_category_id,
+            items: new Map()
+          }
           groups.set(r.group_id, g)
         }
-        if (r.item_id !== null && r.item_name !== null) {
+        if (g.sourceCategoryId === null && r.item_id !== null && r.item_name !== null) {
           g.items.set(r.item_id, { name: r.item_name, delta: r.item_delta ?? 0 })
+        }
+      }
+
+      for (const group of groups.values()) {
+        if (group.sourceCategoryId === null) continue
+        const dailyOptions = db.all<{ id: number; name: string }>(
+          `SELECT p.id, p.name
+           FROM products p
+           JOIN categories c ON c.id = p.category_id
+           JOIN daily_menu dm ON dm.product_id = p.id AND dm.sell_date = ?
+           WHERE p.category_id = ? AND p.is_active = 1 AND c.is_daily_menu = 1
+           ORDER BY p.sort, p.id`,
+          date,
+          group.sourceCategoryId
+        )
+        for (const item of dailyOptions) {
+          group.items.set(item.id, { name: item.name, delta: 0 })
         }
       }
 

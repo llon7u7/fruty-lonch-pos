@@ -554,6 +554,7 @@ body {
 }
 
 .slide-price-burst.is-long span { font-size: 2em; }
+.slide-price-burst.is-size span { font-size: 1.45em; white-space: nowrap; }
 
 /* ---------- Texto ---------- */
 

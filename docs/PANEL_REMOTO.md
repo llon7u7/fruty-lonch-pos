@@ -1,12 +1,15 @@
-# Panel remoto de oficina (solo lectura)
+# Panel remoto de oficina
 
 Página web para que la secretaria consulte **cortes de caja, ventas e incidencias** (para la nómina)
-desde la oficina, por Tailscale, **sin acceso a la app de cobro**.
+desde la oficina, por Tailscale, **sin acceso a la app de cobro**. Las cuentas del panel pueden
+ocultar cortes de su historial y eliminar incidencias; no pueden modificar ventas ni pagos.
 
 ## Qué es y qué no es
 
 - Corre dentro del POS de la **Caja 1** (la que guarda los datos), en un **puerto aparte: 4781**. El POS (4780) no cambia.
-- **Solo lectura.** Abre `fruty-pos.db` con una conexión de solo lectura (SQLite rechaza cualquier escritura) y además el servidor solo acepta GET (más entrar/salir).
+- El panel lee la base con una conexión de solo lectura y usa otra conexión limitada a dos acciones: ocultar un corte cerrado y eliminar una incidencia.
+- Los cierres nuevos guardan una copia del corte al cerrar el turno, para que los cambios posteriores en pedidos o pagos no alteren el historial. Los turnos anteriores a esta función siguen consultándose con sus movimientos existentes.
+- **Eliminar un corte solo lo oculta del panel**; conserva el turno, los pedidos y los pagos. Eliminar una incidencia sí borra ese registro de forma permanente.
 - **Solo escucha en la interfaz de Tailscale** (100.64.0.0/10). No se abre en el WiFi/LAN del local. Si Tailscale aún no está activo al arrancar, reintenta cada 30 s.
 - **Login propio** (usuario y contraseña con scrypt), sesión de 8 h, bloqueo de 15 min tras 5 intentos fallidos por usuario y equipo.
 - No muestra ni expone: menú, precios, ajustes, licencia, impresoras ni nada de la app de cobro.
@@ -63,9 +66,9 @@ El archivo guarda contraseñas con hash, nunca en claro; aun así, trátalo como
 
 ## Qué muestra
 
-- **Cortes de caja:** lista de turnos; al elegir uno, ventas por método, efectivo esperado vs. declarado y diferencia, notas del comedor y pagos a proveedores.
+- **Cortes de caja:** lista de turnos cerrados y abiertos; al elegir uno, ventas por método, efectivo esperado vs. declarado y diferencia, notas del comedor y pagos a proveedores. Se pueden ocultar los cortes cerrados.
 - **Ventas:** rango de fechas (máx. 366 días): totales, por día, método, turno/cajero, producto y pagos a proveedores.
-- **Incidencias:** periodos (martes a lunes), con totales de incidencias, gastos médicos y vacaciones. Solo consulta: el panel no crea periodos ni archiva.
+- **Incidencias:** periodos (martes a lunes), con totales de incidencias, gastos médicos y vacaciones. Se pueden eliminar incidencias; el panel no crea periodos ni archiva.
 
 Las reglas de cálculo (pedidos que cuentan, efectivo esperado, rango de fechas locales) son las mismas de `api.ts`.
 Si cambias esas reglas en `api.ts`, revisa también `src/main/remote/reader.ts`.

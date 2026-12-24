@@ -7,6 +7,7 @@ import { checkPassword, createUserStore, readPanelConfig } from './config'
 import { toCsv, type Cell } from './csv'
 import { PanelError, PanelReader, isISODate, todayLocalISO } from './reader'
 import { PAGE_CSS, PAGE_HTML, PAGE_JS } from './ui'
+import { PanelWriter } from './writer'
 
 const COOKIE = 'fruty_panel'
 const LOG = '[panel-remoto]'
@@ -59,7 +60,7 @@ function intParam(value: unknown): number | null {
 const METHODS: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', nota: 'Nota (comedor)', dollar: 'Dólares' }
 const method = (m: unknown): string => METHODS[String(m)] ?? String(m)
 
-function createApp(dataDir: string, reader: PanelReader, sessionHours: number): express.Express {
+function createApp(dataDir: string, reader: PanelReader, writer: PanelWriter, sessionHours: number): express.Express {
   const users = createUserStore(dataDir)
   const auth = new PanelAuth(sessionHours * 3600 * 1000)
   const app = express()
@@ -78,12 +79,14 @@ function createApp(dataDir: string, reader: PanelReader, sessionHours: number): 
     next()
   })
 
-  // Solo lectura también aquí: lo único que acepta POST es entrar y salir.
+  // Las únicas escrituras permitidas son las dos eliminaciones autenticadas del panel.
   app.use((req, res, next) => {
     const isAuthPost = req.method === 'POST' && (req.path === '/api/login' || req.path === '/api/logout')
-    if (req.method === 'GET' || req.method === 'HEAD' || isAuthPost) return next()
-    res.setHeader('Allow', 'GET, HEAD')
-    fail(res, 405, 'Este panel es de solo lectura')
+    const isAllowedDelete =
+      req.method === 'DELETE' && (/^\/api\/cuts\/\d{1,9}$/.test(req.path) || /^\/api\/incidents\/\d{1,9}$/.test(req.path))
+    if (req.method === 'GET' || req.method === 'HEAD' || isAuthPost || isAllowedDelete) return next()
+    res.setHeader('Allow', 'GET, HEAD, POST (sesión), DELETE (cortes e incidencias)')
+    fail(res, 405, 'Método no permitido')
   })
 
   app.get('/', (_req, res) => {
@@ -142,6 +145,16 @@ function createApp(dataDir: string, reader: PanelReader, sessionHours: number): 
 
   app.get('/api/me', (_req, res) => ok(res, { username: res.locals['username'] }))
   app.get('/api/shifts', (req, res) => ok(res, reader.shifts(intParam(req.query.limit) ?? 100)))
+  app.delete('/api/cuts/:id', (req, res) => {
+    const id = intParam(req.params.id)
+    if (id === null || id < 1) {
+      fail(res, 400, 'Identificador de corte inválido')
+      return
+    }
+    writer.hideCut(id)
+    console.log(`${LOG} corte #${id} ocultado por "${String(res.locals['username'])}"`)
+    ok(res, { deleted: true })
+  })
 
   const shiftId = (req: Request): number => {
     const id = intParam(req.query.shift_id)
@@ -228,6 +241,16 @@ function createApp(dataDir: string, reader: PanelReader, sessionHours: number): 
   })
 
   app.get('/api/incident-periods', (_req, res) => ok(res, reader.incidentPeriods()))
+  app.delete('/api/incidents/:id', (req, res) => {
+    const id = intParam(req.params.id)
+    if (id === null || id < 1) {
+      fail(res, 400, 'Identificador de incidencia inválido')
+      return
+    }
+    writer.deleteIncident(id)
+    console.log(`${LOG} incidencia #${id} eliminada por "${String(res.locals['username'])}"`)
+    ok(res, { deleted: true })
+  })
   const periodId = (req: Request): number => {
     const id = intParam(req.query.period_id)
     if (id === null) throw new PanelError(400, 'El periodo es obligatorio')
@@ -273,7 +296,8 @@ export function startRemotePanel(dataDir: string): RemotePanel | null {
       return null
     }
     const reader = PanelReader.open(path.join(dataDir, 'fruty-pos.db'))
-    const app = createApp(dataDir, reader, cfg.session_hours)
+    const writer = PanelWriter.open(path.join(dataDir, 'fruty-pos.db'))
+    const app = createApp(dataDir, reader, writer, cfg.session_hours)
     let server: Server | null = null
     let timer: NodeJS.Timeout | null = null
     let closed = false
@@ -309,6 +333,7 @@ export function startRemotePanel(dataDir: string): RemotePanel | null {
         if (timer) clearInterval(timer)
         server?.close()
         reader.close()
+        writer.close()
       }
     }
   } catch (err) {

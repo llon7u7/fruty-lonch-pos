@@ -79,17 +79,34 @@ export class PanelReader {
       `SELECT s.id, s.opened_at, s.closed_at, s.cashier_name, s.opening_cash, s.closing_declared, s.status,
               (SELECT COUNT(*) FROM orders o WHERE o.shift_id = s.id AND o.status IN ${PAID}) AS orders,
               (SELECT COALESCE(SUM(o.total), 0) FROM orders o WHERE o.shift_id = s.id AND o.status IN ${PAID}) AS sales
-         FROM shifts s ORDER BY s.id DESC LIMIT ?`,
+         FROM shifts s WHERE s.cut_deleted_at IS NULL ORDER BY s.id DESC LIMIT ?`,
       n
     )
   }
 
   cashCut(shiftId: number): Record<string, unknown> {
-    const shift = this.get<{ opening_cash: number; closing_declared: number | null }>(
-      'SELECT id, opened_at, closed_at, cashier_name, opening_cash, closing_declared, status FROM shifts WHERE id = ?',
+    const shift = this.get<{
+      id: number
+      opened_at: string
+      closed_at: string | null
+      cashier_name: string
+      opening_cash: number
+      closing_declared: number | null
+      status: string
+      cut_snapshot: string | null
+      cut_deleted_at: string | null
+    }>(
+      'SELECT id, opened_at, closed_at, cashier_name, opening_cash, closing_declared, status, cut_snapshot, cut_deleted_at FROM shifts WHERE id = ?',
       shiftId
     )
-    if (!shift) throw new PanelError(404, 'Turno no encontrado')
+    if (!shift || shift.cut_deleted_at !== null) throw new PanelError(404, 'Corte no encontrado')
+    if (shift.cut_snapshot !== null) {
+      const snapshot: unknown = JSON.parse(shift.cut_snapshot)
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) || !('shift' in snapshot) || !('byMethod' in snapshot)) {
+        throw new PanelError(500, 'El corte guardado tiene un formato inválido')
+      }
+      return snapshot as Record<string, unknown>
+    }
     const byMethod = this.all<{ method: string; total: number; usd_total: number; usd_change: number }>(
       `SELECT p.method, COALESCE(SUM(p.amount), 0) AS total, COALESCE(SUM(p.usd_amount), 0) AS usd_total,
               COALESCE(SUM(p.change_mxn), 0) AS usd_change

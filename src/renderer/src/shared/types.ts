@@ -31,6 +31,7 @@ export interface OptionGroup {
   min_select: number
   max_select: number
   is_required: boolean
+  source_category_id: number | null
   items: OptionItem[]
 }
 
@@ -41,6 +42,7 @@ export interface FullOptionGroup {
   max_select: number
   is_required: number
   is_price_by_size: boolean
+  source_category_id: number | null
   items: Array<OptionItem & { sort: number }>
 }
 

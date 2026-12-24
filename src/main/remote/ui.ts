@@ -121,17 +121,29 @@ export const PAGE_JS = String.raw`
     return fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
       .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); });
   }
+  function del(path) {
+    return fetch(path, { method: 'DELETE', credentials: 'same-origin' }).then(function (r) {
+      if (r.status === 401) { showLogin(); throw new Error('Sesión vencida'); }
+      return r.json().then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || 'No se pudo eliminar'); return j.data; });
+    });
+  }
 
-  function table(cols, rows, onPick) {
+  function table(cols, rows, onPick, onDelete, canDelete) {
     if (!rows.length) return h('div', { class: 'tablewrap' }, h('div', { class: 'empty' }, 'Sin datos en este periodo.'));
     return h('div', { class: 'tablewrap' }, h('table', null,
-      h('thead', null, h('tr', null, cols.map(function (c) { return h('th', { class: c.num ? 'num' : false }, c.t); }))),
+      h('thead', null, h('tr', null, cols.map(function (c) { return h('th', { class: c.num ? 'num' : false }, c.t); }).concat(onDelete ? [h('th', null, 'Acciones')] : []))),
       h('tbody', null, rows.map(function (r, i) {
-        return h('tr', { class: onPick ? 'pick' : false, 'data-i': i }, r.map(function (v, j) {
+        var tr = h('tr', { class: onPick ? 'pick' : false, 'data-i': i }, r.map(function (v, j) {
           var td = h('td', { class: cols[j].num ? 'num' : false });
           if (onPick && j === 0) add(td, h('button', { type: 'button', onclick: function () { onPick(i); } }, v)); else add(td, v);
           return td;
         }));
+        if (onDelete) {
+          var action = h('td');
+          if (!canDelete || canDelete(i)) add(action, h('button', { class: 'btn ghost', type: 'button', onclick: function () { onDelete(i); } }, 'Eliminar'));
+          add(tr, action);
+        }
+        return tr;
       }))));
   }
   function kpi(label, value, cls) { return h('div', { class: 'kpi' }, h('div', { class: 'v ' + (cls || '') }, value), h('div', { class: 'l' }, label)); }
@@ -179,20 +191,31 @@ export const PAGE_JS = String.raw`
   /* ---------- Cortes ---------- */
   function viewCortes(main) {
     var list = h('div'), detail = h('div');
-    main.appendChild(h('div', { class: 'card' }, h('h2', null, 'Turnos recientes'), list));
+    var shifts = [];
+    main.appendChild(h('div', { class: 'card' }, h('h2', null, 'Cortes y turnos recientes'), h('p', { class: 'note' }, 'Al cerrar un turno se conserva su corte. Eliminarlo solo lo quita de este panel; las ventas y pagos permanecen.'), list));
     main.appendChild(detail);
-    add(list, loading());
-    api('/api/shifts').then(function (shifts) {
-      clear(list);
-      add(list, table(
-        [{ t: 'Turno' }, { t: 'Cajero' }, { t: 'Abierto' }, { t: 'Cerrado' }, { t: 'Estado' }, { t: 'Pedidos', num: true }, { t: 'Ventas', num: true }],
-        shifts.map(function (s) { return ['#' + s.id, s.cashier_name, fmtDT(s.opened_at), fmtDT(s.closed_at), STATUS[s.status] || s.status, String(s.orders), money.format(s.sales)]; }),
-        function (i) {
-          Array.prototype.forEach.call(list.querySelectorAll('tbody tr'), function (tr, n) { tr.className = n === i ? 'pick on' : 'pick'; });
-          showCut(detail, shifts[i].id);
-        }));
-      add(list, h('p', { class: 'note' }, 'Elige un turno para ver su corte completo.'));
-    }).catch(function (e) { showErr(list, e); });
+    function load() {
+      clear(list); clear(detail); add(list, loading());
+      api('/api/shifts').then(function (rows) {
+        shifts = rows;
+        clear(list);
+        add(list, table(
+          [{ t: 'Turno' }, { t: 'Cajero' }, { t: 'Abierto' }, { t: 'Cerrado' }, { t: 'Estado' }, { t: 'Pedidos', num: true }, { t: 'Ventas', num: true }],
+          shifts.map(function (s) { return ['#' + s.id, s.cashier_name, fmtDT(s.opened_at), fmtDT(s.closed_at), STATUS[s.status] || s.status, String(s.orders), money.format(s.sales)]; }),
+          function (i) {
+            Array.prototype.forEach.call(list.querySelectorAll('tbody tr'), function (tr, n) { tr.className = n === i ? 'pick on' : 'pick'; });
+            showCut(detail, shifts[i].id);
+          },
+          function (i) {
+            var shift = shifts[i];
+            if (!window.confirm('¿Ocultar el corte del turno #' + shift.id + ' de este panel? Se conservarán todas las ventas y pagos.')) return;
+            del('/api/cuts/' + shift.id).then(load).catch(function (e) { showErr(list, e); });
+          },
+          function (i) { return shifts[i].status === 'closed'; }));
+        add(list, h('p', { class: 'note' }, 'Elige un turno para ver su corte completo.'));
+      }).catch(function (e) { showErr(list, e); });
+    }
+    load();
   }
   function showCut(box, id) {
     clear(box); add(box, loading());
@@ -244,7 +267,7 @@ export const PAGE_JS = String.raw`
   function viewIncidencias(main) {
     var sel = h('select', { id: 'per' }), out = h('div');
     main.appendChild(h('div', { class: 'card' }, h('div', { class: 'row' }, h('label', { for: 'per' }, 'Periodo (martes a lunes)', sel)),
-      h('p', { class: 'note' }, 'Solo consulta. Archivar la semana se sigue haciendo desde la caja.')));
+      h('p', { class: 'note' }, 'Puedes eliminar incidencias; archivar la semana se sigue haciendo desde la caja.')));
     main.appendChild(out);
     function load() {
       clear(out); add(out, loading());
@@ -253,7 +276,13 @@ export const PAGE_JS = String.raw`
         out.appendChild(h('div', { class: 'card' },
           h('div', { class: 'kpis' }, kpi('Incidencias', String(r.totals.count)), kpi('Gastos médicos', money.format(r.totals.medical_expenses)), kpi('Vacaciones', String(r.totals.vacation))),
           table([{ t: 'Fecha' }, { t: 'Empleado' }, { t: 'Turno' }, { t: 'Incidencia' }, { t: 'Gasto médico', num: true }, { t: 'Vacaciones' }, { t: 'Comentarios' }],
-            r.incidents.map(function (i) { return [fmtDay(i.work_date), i.employee_name, i.work_shift, i.incident, i.medical_expenses ? money.format(i.medical_expenses) : '—', i.vacation ? 'Sí' : 'No', i.comments || '']; })),
+            r.incidents.map(function (i) { return [fmtDay(i.work_date), i.employee_name, i.work_shift, i.incident, i.medical_expenses ? money.format(i.medical_expenses) : '—', i.vacation ? 'Sí' : 'No', i.comments || '']; }),
+            null,
+            function (i) {
+              var incident = r.incidents[i];
+              if (!window.confirm('¿Eliminar permanentemente la incidencia de ' + incident.employee_name + ' del ' + fmtDay(incident.work_date) + '?')) return;
+              del('/api/incidents/' + incident.id).then(load).catch(function (e) { showErr(out, e); });
+            }),
           h('p', null, h('a', { class: 'btn ghost', href: '/api/incidents.csv?period_id=' + sel.value }, 'Descargar incidencias (CSV)'))));
       }).catch(function (e) { showErr(out, e); });
     }

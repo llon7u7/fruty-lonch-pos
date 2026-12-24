@@ -36,6 +36,9 @@ export class Db {
     if (!optionGroupCols.some((c) => c.name === 'is_price_by_size')) {
       this.exec('ALTER TABLE option_groups ADD COLUMN is_price_by_size INTEGER NOT NULL DEFAULT 0')
     }
+    if (!optionGroupCols.some((c) => c.name === 'source_category_id')) {
+      this.exec('ALTER TABLE option_groups ADD COLUMN source_category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL')
+    }
     const productCols = this.all<{ name: string }>('PRAGMA table_info(products)')
     if (!productCols.some((c) => c.name === 'price_by_size')) {
       this.exec('ALTER TABLE products ADD COLUMN price_by_size INTEGER NOT NULL DEFAULT 0')
@@ -108,6 +111,13 @@ export class Db {
     const incidentCols = this.all<{ name: string }>('PRAGMA table_info(employee_incidents)')
     if (!incidentCols.some((c) => c.name === 'period_id')) {
       this.exec('ALTER TABLE employee_incidents ADD COLUMN period_id INTEGER REFERENCES employee_incident_periods(id)')
+    }
+    const shiftCols = this.all<{ name: string }>('PRAGMA table_info(shifts)')
+    if (!shiftCols.some((c) => c.name === 'cut_snapshot')) {
+      this.exec('ALTER TABLE shifts ADD COLUMN cut_snapshot TEXT')
+    }
+    if (!shiftCols.some((c) => c.name === 'cut_deleted_at')) {
+      this.exec('ALTER TABLE shifts ADD COLUMN cut_deleted_at TEXT')
     }
     this.exec('CREATE INDEX IF NOT EXISTS idx_employee_incidents_period ON employee_incidents (period_id)')
     this.exec('CREATE INDEX IF NOT EXISTS idx_orders_register ON orders (register_id)')
@@ -235,7 +245,8 @@ CREATE TABLE IF NOT EXISTS option_groups (
   min_select  INTEGER NOT NULL DEFAULT 1,
   max_select  INTEGER NOT NULL DEFAULT 1,
   is_required INTEGER NOT NULL DEFAULT 1,
-  is_price_by_size INTEGER NOT NULL DEFAULT 0
+  is_price_by_size INTEGER NOT NULL DEFAULT 0,
+  source_category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS option_group_items (
@@ -282,6 +293,8 @@ CREATE TABLE IF NOT EXISTS shifts (
   cashier_name     TEXT DEFAULT '',
   opening_cash     REAL NOT NULL DEFAULT 0,
   closing_declared REAL,
+  cut_snapshot     TEXT,
+  cut_deleted_at   TEXT,
   status           TEXT NOT NULL DEFAULT 'open'
 );
 

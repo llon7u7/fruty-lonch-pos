@@ -392,7 +392,10 @@ function SlideScene({
           </div>
           {showPrices && (
             <div className="slide-price">
-              <div className={`slide-price-burst${price.length > 5 ? ' is-long' : ''}`} style={{ clipPath: BURST_CLIP }}>
+              <div
+                className={`slide-price-burst${slide.price_by_size ? ' is-size' : price.length > 5 ? ' is-long' : ''}`}
+                style={{ clipPath: BURST_CLIP }}
+              >
                 <span>{price}</span>
               </div>
             </div>
@@ -411,15 +414,6 @@ function SlideScene({
         </h2>
         <div className="slide-rule" />
         {slide.description && <p className="slide-desc">{slide.description}</p>}
-        {slide.option_groups.length > 0 && (
-          <ul className="slide-chips">
-            {slide.option_groups.map((g, i) => (
-              <li key={g.name} style={{ '--c': i } as React.CSSProperties}>
-                {g.name}
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
     </div>
   )

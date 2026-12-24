@@ -80,6 +80,7 @@ function CategoryModal({ initial, onClose, onSaved }: CategoryModalProps): React
 
 interface OptionGroupModalProps {
   initial?: FullOptionGroup
+  categories: Category[]
   onClose: () => void
   onSaved: () => void
 }
@@ -89,17 +90,22 @@ interface ItemRow {
   price_delta: string
 }
 
-function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps): React.JSX.Element {
+function OptionGroupModal({ initial, categories, onClose, onSaved }: OptionGroupModalProps): React.JSX.Element {
   const [name, setName] = useState(initial?.name ?? '')
   const [minSelect, setMinSelect] = useState(String(initial?.min_select ?? 1))
   const [maxSelect, setMaxSelect] = useState(String(initial?.max_select ?? 1))
   const [isRequired, setIsRequired] = useState(initial?.is_required === 1)
   const [isPriceBySize, setIsPriceBySize] = useState(initial?.is_price_by_size ?? false)
+  const [sourceCategoryId, setSourceCategoryId] = useState(
+    initial?.source_category_id == null ? '' : String(initial.source_category_id)
+  )
   const [items, setItems] = useState<ItemRow[]>(
     initial?.items.map((i) => ({ name: i.name, price_delta: String(i.price_delta) })) ?? []
   )
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const dailyCategories = categories.filter((category) => category.is_daily_menu !== 0)
+  const usesDailyCategory = sourceCategoryId !== ''
 
   const addItem = (): void => setItems((prev) => [...prev, { name: '', price_delta: '0' }])
   const updateItem = (index: number, patch: Partial<ItemRow>): void =>
@@ -120,8 +126,12 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
       setError('El rango de elección es inválido (mínimo ≤ máximo)')
       return
     }
-    if (cleanItems.length === 0) {
+    if (!usesDailyCategory && cleanItems.length === 0) {
       setError('Agrega al menos una opción al grupo')
+      return
+    }
+    if (usesDailyCategory && (!isRequired || min !== 1 || max !== 1 || isPriceBySize)) {
+      setError('Las opciones de una categoría del menú deben ser obligatorias y elegir una sola')
       return
     }
     if (isPriceBySize && (min !== 1 || max !== 1 || cleanItems.some((item) => item.price_delta <= 0))) {
@@ -136,7 +146,8 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
       max_select: max,
       is_required: isRequired,
       is_price_by_size: isPriceBySize,
-      items: cleanItems
+      source_category_id: usesDailyCategory ? Number(sourceCategoryId) : null,
+      items: usesDailyCategory ? [] : cleanItems
     }
     try {
       if (initial) {
@@ -167,16 +178,53 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
             placeholder="Ej. Tamaño, Guarniciones (elige 2), Extras…"
           />
         </div>
-        <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700">Mínimo a elegir</label>
-          <input type="number" min={0} value={minSelect} onChange={(e) => setMinSelect(e.target.value)} className={inputCls} />
+        <div className="col-span-2">
+          <label className="mb-1 block text-sm font-medium text-zinc-700">Origen de las opciones</label>
+          <select
+            value={sourceCategoryId}
+            onChange={(e) => {
+              setSourceCategoryId(e.target.value)
+              if (e.target.value) {
+                setMinSelect('1')
+                setMaxSelect('1')
+                setIsRequired(true)
+                setIsPriceBySize(false)
+              }
+            }}
+            className={inputCls}
+          >
+            <option value="">Opciones capturadas manualmente</option>
+            {dailyCategories.map((category) => (
+              <option key={category.id} value={category.id}>
+                Productos activos de «{category.name}» en el menú del día
+              </option>
+            ))}
+          </select>
         </div>
-        <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700">Máximo a elegir</label>
-          <input type="number" min={1} value={maxSelect} onChange={(e) => setMaxSelect(e.target.value)} className={inputCls} />
-        </div>
+        {usesDailyCategory ? (
+          <p className="col-span-2 -mt-2 text-xs text-zinc-500">
+            En cada venta aparecerán solo los productos activos de esta categoría que estén en el menú del día. Se elegirá uno y no cambia el precio.
+          </p>
+        ) : (
+          <>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-zinc-700">Mínimo a elegir</label>
+              <input type="number" min={0} value={minSelect} onChange={(e) => setMinSelect(e.target.value)} className={inputCls} />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-zinc-700">Máximo a elegir</label>
+              <input type="number" min={1} value={maxSelect} onChange={(e) => setMaxSelect(e.target.value)} className={inputCls} />
+            </div>
+          </>
+        )}
         <label className="col-span-2 flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
-          <input type="checkbox" checked={isRequired} onChange={(e) => setIsRequired(e.target.checked)} className="h-4 w-4" />
+          <input
+            type="checkbox"
+            checked={usesDailyCategory || isRequired}
+            onChange={(e) => setIsRequired(e.target.checked)}
+            disabled={usesDailyCategory}
+            className="h-4 w-4"
+          />
           Obligatorio (el cliente debe elegir)
         </label>
         <label className="col-span-2 flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
@@ -184,6 +232,7 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
             type="checkbox"
             checked={isPriceBySize}
             onChange={(e) => setIsPriceBySize(e.target.checked)}
+            disabled={usesDailyCategory}
             className="h-4 w-4 accent-emerald-800"
           />
           No necesita precio base: define el precio completo por tamaño
@@ -198,11 +247,17 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
       <div className="mt-5">
         <div className="mb-2 flex items-center justify-between">
           <h4 className="text-sm font-bold text-zinc-800">Opciones</h4>
-          <button onClick={addItem} className="rounded-lg bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-200">
-            + Agregar opción
-          </button>
+          {!usesDailyCategory && (
+            <button onClick={addItem} className="rounded-lg bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-200">
+              + Agregar opción
+            </button>
+          )}
         </div>
-        <div className="space-y-2">
+        {usesDailyCategory ? (
+          <p className="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-sm text-zinc-500">
+            Las opciones se cargarán automáticamente según el menú del día.
+          </p>
+        ) : <div className="space-y-2">
           {items.map((item, index) => (
             <div key={index} className="flex items-center gap-2">
               <input
@@ -236,10 +291,12 @@ function OptionGroupModal({ initial, onClose, onSaved }: OptionGroupModalProps):
               Sin opciones todavía
             </p>
           )}
-        </div>
-        <p className="mt-1 text-xs text-zinc-500">
-          Si activas “No necesita precio base”, estos importes serán el precio completo; de lo contrario, se suman como extras.
-        </p>
+        </div>}
+        {!usesDailyCategory && (
+          <p className="mt-1 text-xs text-zinc-500">
+            Si activas “No necesita precio base”, estos importes serán el precio completo; de lo contrario, se suman como extras.
+          </p>
+        )}
       </div>
 
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
@@ -751,8 +808,9 @@ export default function CatalogScreen({ onNotice }: Props): React.JSX.Element {
                   <div>
                     <div className="font-bold text-zinc-800">{g.name}</div>
                     <div className="mt-0.5 text-xs text-zinc-500">
-                      {g.is_required === 1 ? 'Obligatorio · ' : 'Opcional · '}
-                      elegir entre {g.min_select} y {g.max_select} · {g.items.length} opciones
+                      {g.source_category_id !== null
+                        ? `Obligatorio · elige 1 de «${categories.find((category) => category.id === g.source_category_id)?.name ?? 'categoría'}» del menú del día`
+                        : `${g.is_required === 1 ? 'Obligatorio · ' : 'Opcional · '}elegir entre ${g.min_select} y ${g.max_select} · ${g.items.length} opciones`}
                       {g.is_price_by_size && <span className="font-semibold text-emerald-700"> · Define precio por tamaño</span>}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
@@ -845,6 +903,7 @@ export default function CatalogScreen({ onNotice }: Props): React.JSX.Element {
       {groupModal && (
         <OptionGroupModal
           initial={groupModal.editing}
+          categories={categories}
           onClose={() => setGroupModal(null)}
           onSaved={() => {
             onNotice('Grupo de opciones guardado')
